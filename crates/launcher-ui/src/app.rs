@@ -1674,7 +1674,7 @@ impl LauncherApp {
                     .flex_shrink_0()
                     .path("kova-logo.svg")
                     .size(theme.s(30.0))
-                    .text_color(theme.text_primary)
+                    .text_color(theme.accent_blue)
             )
             .when(!compact, |el| {
                 el.child(

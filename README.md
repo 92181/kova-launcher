@@ -1,6 +1,19 @@
-# Kova Launcher
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/readme-banner-dark.png">
+  <img alt="Kova Launcher — Play your Steam, GOG, and Epic libraries from the couch." src="assets/brand/readme-banner-light.png">
+</picture>
 
-A keyboard, mouse, and controller-friendly game launcher for Linux and Steam Deck, built in Rust with GPUI. Kova unifies Steam, GOG, and Epic Games libraries in one interface, with local game discovery, download management, artwork, playtime tracking, and Proton/Wine compatibility controls.
+> A controller-friendly launcher for your Steam, GOG, and Epic games on Linux and Windows.
+
+![Latest release version](https://img.shields.io/badge/Version-0.1.0-success)
+[![Issues](https://img.shields.io/github/issues/92181/kova-launcher)](https://github.com/92181/kova-launcher/issues)
+[![Built with Rust](https://img.shields.io/badge/Built%20with-Rust-orange?logo=rust&logoColor=white)](https://www.rust-lang.org/)
+[![Built with GPUI](https://img.shields.io/badge/Built%20with-GPUI-blue)](https://gpui.rs/)
+![License](https://img.shields.io/github/license/92181/kova-launcher)
+
+<a href="https://www.producthunt.com/products/kova-launcher?launch=kova-launcher&utm_source=badge-featured&utm_medium=badge" target="_blank"><img src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1393922&theme=light" alt="Kova Launcher - Play your Steam, GOG, and Epic libraries from the couch. | Product Hunt" style="width: 250px; height: 54px;" width="250" height="54" /></a>
+
+![Kova Launcher library](assets/screenshots/library.png)
 
 ## Features
 
@@ -84,6 +97,13 @@ Or directly:
 cargo run --release -p launcher-ui
 ```
 
+Run checks and tests:
+
+```bash
+cargo test --workspace
+cargo check --workspace
+```
+
 The app stores runtime data under the platform data/config directories resolved for `deck-launcher`:
 
 - Config: `~/.config/deck-launcher/config.toml`
@@ -140,10 +160,3 @@ Windows games on Linux require Proton via `umu-run` or a Wine runner.
 | `crates/launcher-runner` | Runner discovery, Proton-GE install, launch commands, power actions |
 | `crates/launcher-input` | Gamepad handling, input mapping, spatial navigation |
 | `crates/launcher-ui` | GPUI application, views, theming, embedded assets |
-
-## Tests
-
-```bash
-cargo test --workspace
-cargo check --workspace
-```
