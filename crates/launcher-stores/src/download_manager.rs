@@ -193,6 +193,7 @@ impl DownloadManager {
         };
 
         cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+        launcher_core::process::hide_console_tokio(&mut cmd);
         let mut child = cmd.spawn()?;
         if let Some(pid) = child.id() {
             self.active_pids
@@ -389,9 +390,10 @@ fn sanitize_dir(name: &str) -> String {
 fn terminate_pid(pid: u32) {
     #[cfg(target_os = "windows")]
     {
-        let _ = std::process::Command::new("taskkill")
-            .args(["/PID", &pid.to_string(), "/T", "/F"])
-            .output();
+        let mut cmd = std::process::Command::new("taskkill");
+        cmd.args(["/PID", &pid.to_string(), "/T", "/F"]);
+        launcher_core::process::hide_console_std(&mut cmd);
+        let _ = cmd.output();
     }
     #[cfg(not(target_os = "windows"))]
     {

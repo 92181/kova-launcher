@@ -6,6 +6,12 @@ $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $Root
 
+$ShadersDir = Join-Path $PSScriptRoot "shaders"
+if (-not (Test-Path $ShadersDir)) {
+    throw "Missing checked-in GPUI D3D11 shaders: $ShadersDir"
+}
+$env:GPUI_SHADERS_DIR = $ShadersDir
+
 cargo build --release --locked -p launcher-ui
 
 $OutDir = Join-Path $Root "dist"

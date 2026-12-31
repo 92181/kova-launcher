@@ -7,7 +7,7 @@ use crate::theme::Theme;
 use gpui::{
     AnyElement, Context, FocusHandle, FontWeight, InteractiveElement, IntoElement, KeyDownEvent,
     ParentElement, Render, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Window,
-    div, px, svg,
+    WindowControlArea, div, px, svg,
 };
 use launcher_core::{
     ArtworkKind, GameId, GameLaunchConfig, GameRecord, InstallState, LibraryFilter, LibraryQuery,
@@ -815,6 +815,19 @@ impl LauncherApp {
         self.sync_storefront(Storefront::Steam, cx);
     }
 
+    pub fn open_browser_auth_prompt(&mut self, storefront: Storefront, cx: &mut Context<Self>) {
+        let url = match storefront {
+            Storefront::Gog => launcher_stores::gog::GOG_OAUTH_URL,
+            Storefront::Epic => launcher_stores::epic::EPIC_OAUTH_URL,
+            Storefront::Steam => return,
+        };
+        cx.open_url(url);
+        self.settings_draft.auth_code_input.clear();
+        self.modal = ActiveModal::AuthPrompt(storefront);
+        self.text_fields.focus(TextFieldId::AuthCode);
+        cx.notify();
+    }
+
     pub fn start_embedded_gog_login(&mut self, cx: &mut Context<Self>) {
         self.modal = ActiveModal::None;
         self.text_fields.blur();
@@ -843,10 +856,20 @@ impl LauncherApp {
                     this.sync_storefront(Storefront::Gog, cx);
                 }
                 Ok(Err(err)) => {
-                    this.push_toast(format!("Auth failed: {err}"), true, cx);
+                    this.push_toast(
+                        format!("Embedded GOG sign-in failed: {err}. Opening browser sign-in..."),
+                        true,
+                        cx,
+                    );
+                    this.open_browser_auth_prompt(Storefront::Gog, cx);
                 }
                 Err(err) => {
-                    this.push_toast(format!("Auth task error: {err}"), true, cx);
+                    this.push_toast(
+                        format!("GOG sign-in task error: {err}. Opening browser sign-in..."),
+                        true,
+                        cx,
+                    );
+                    this.open_browser_auth_prompt(Storefront::Gog, cx);
                 }
             });
         })
@@ -881,10 +904,20 @@ impl LauncherApp {
                     this.sync_storefront(Storefront::Epic, cx);
                 }
                 Ok(Err(err)) => {
-                    this.push_toast(format!("Auth failed: {err}"), true, cx);
+                    this.push_toast(
+                        format!("Embedded Epic sign-in failed: {err}. Opening browser sign-in..."),
+                        true,
+                        cx,
+                    );
+                    this.open_browser_auth_prompt(Storefront::Epic, cx);
                 }
                 Err(err) => {
-                    this.push_toast(format!("Auth task error: {err}"), true, cx);
+                    this.push_toast(
+                        format!("Epic sign-in task error: {err}. Opening browser sign-in..."),
+                        true,
+                        cx,
+                    );
+                    this.open_browser_auth_prompt(Storefront::Epic, cx);
                 }
             });
         })
@@ -973,14 +1006,14 @@ impl LauncherApp {
         cx.spawn(async move |weak, cx| {
             let statuses = rt
                 .spawn_blocking(move || {
-                    [
-                        CliToolKind::Gogdl,
-                        CliToolKind::Legendary,
-                        CliToolKind::UmuRun,
-                    ]
-                    .into_iter()
-                    .map(|kind| detect_tool(kind, &paths, &cfg))
-                    .collect::<Vec<_>>()
+                    let mut kinds = vec![CliToolKind::Gogdl, CliToolKind::Legendary];
+                    if launcher_runner::linux_compatibility_supported() {
+                        kinds.push(CliToolKind::UmuRun);
+                    }
+                    kinds
+                        .into_iter()
+                        .map(|kind| detect_tool(kind, &paths, &cfg))
+                        .collect::<Vec<_>>()
                 })
                 .await;
 
@@ -996,6 +1029,10 @@ impl LauncherApp {
     }
 
     pub fn install_cli_tool(&mut self, kind: CliToolKind, cx: &mut Context<Self>) {
+        if kind == CliToolKind::UmuRun && !launcher_runner::linux_compatibility_supported() {
+            self.push_toast("umu-run is only available on Linux", true, cx);
+            return;
+        }
         self.settings_draft.installing_tool = Some(kind.display_name().to_string());
         cx.notify();
 
@@ -1030,6 +1067,10 @@ impl LauncherApp {
     }
 
     pub fn fetch_proton_ge(&mut self, cx: &mut Context<Self>) {
+        if !launcher_runner::linux_compatibility_supported() {
+            self.push_toast("Proton-GE is only available on Linux", true, cx);
+            return;
+        }
         self.settings_draft.proton_loading = true;
         cx.notify();
 
@@ -1056,6 +1097,10 @@ impl LauncherApp {
     }
 
     pub fn install_proton_ge(&mut self, release: ProtonGeRelease, cx: &mut Context<Self>) {
+        if !launcher_runner::linux_compatibility_supported() {
+            self.push_toast("Proton-GE is only available on Linux", true, cx);
+            return;
+        }
         let dest_dir = self.store.paths().runners_dir.clone();
         let rt = self.runtime.clone();
         let tag = release.tag_name.clone();
@@ -1266,16 +1311,28 @@ impl LauncherApp {
                 return;
             }
             ActiveModal::PerGameSettings(gid) => {
+                let linux_compat = launcher_runner::linux_compatibility_supported();
+                let max_idx = if linux_compat { 4 } else { 1 };
                 match action {
                     NavAction::Up => {
                         self.modal_focus_idx = self.modal_focus_idx.saturating_sub(1);
                         cx.notify();
                     }
                     NavAction::Down => {
-                        self.modal_focus_idx = (self.modal_focus_idx + 1).min(4);
+                        self.modal_focus_idx = (self.modal_focus_idx + 1).min(max_idx);
                         cx.notify();
                     }
                     NavAction::Confirm => {
+                        if !linux_compat {
+                            if self.modal_focus_idx == 0 {
+                                self.save_per_game_settings(gid, cx);
+                            } else {
+                                self.text_fields.blur();
+                                self.modal = ActiveModal::GameDetail(gid);
+                                cx.notify();
+                            }
+                            return;
+                        }
                         match self.modal_focus_idx {
                             0 => self.cycle_per_game_runner(cx),
                             1 => {
@@ -1394,20 +1451,31 @@ impl LauncherApp {
                         _ => {}
                     }
                 }
-                AppTab::Settings => match action {
-                    NavAction::Up => {
-                        self.settings_cat_focus = self.settings_cat_focus.saturating_sub(1);
-                        self.settings_category = SettingsCategory::ALL[self.settings_cat_focus];
-                        cx.notify();
+                AppTab::Settings => {
+                    let categories = SettingsCategory::available();
+                    if categories.is_empty() {
+                        return;
                     }
-                    NavAction::Down => {
-                        self.settings_cat_focus =
-                            (self.settings_cat_focus + 1).min(SettingsCategory::ALL.len() - 1);
-                        self.settings_category = SettingsCategory::ALL[self.settings_cat_focus];
-                        cx.notify();
+                    let current = categories
+                        .iter()
+                        .position(|category| *category == self.settings_category)
+                        .unwrap_or(0);
+                    match action {
+                        NavAction::Up => {
+                            let idx = current.saturating_sub(1);
+                            self.settings_cat_focus = idx;
+                            self.settings_category = categories[idx];
+                            cx.notify();
+                        }
+                        NavAction::Down => {
+                            let idx = (current + 1).min(categories.len() - 1);
+                            self.settings_cat_focus = idx;
+                            self.settings_category = categories[idx];
+                            cx.notify();
+                        }
+                        _ => {}
                     }
-                    _ => {}
-                },
+                }
             },
         }
     }
@@ -1498,7 +1566,15 @@ impl LauncherApp {
         }
     }
 
-    fn render_top_bar(&self, cx: &mut Context<Self>, theme: &Theme, compact: bool, tiny: bool) -> AnyElement {
+    fn render_top_bar(
+        &self,
+        cx: &mut Context<Self>,
+        theme: &Theme,
+        compact: bool,
+        tiny: bool,
+        fullscreen: bool,
+    ) -> AnyElement {
+        let show_window_controls = cfg!(target_os = "windows") && !fullscreen;
         let active_downloads = self.store.active_download_count();
         let mut tabs_row = div().flex().flex_row().items_center().gap(theme.s(8.0));
 
@@ -1662,7 +1738,77 @@ impl LauncherApp {
                             .size(theme.s(19.0))
                             .text_color(theme.text_primary)
                     ),
-            );
+            )
+            .when(show_window_controls, |el| {
+                el.child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(theme.s(4.0))
+                        .ml(theme.s(8.0))
+                        .child(
+                            div()
+                                .id("window-minimize-btn")
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .w(theme.s(34.0))
+                                .h(theme.s(30.0))
+                                .rounded(theme.s(7.0))
+                                .cursor_pointer()
+                                .window_control_area(WindowControlArea::Min)
+                                .hover(|s| s.bg(theme.bg_button_hover))
+                                .child(
+                                    div()
+                                        .w(theme.s(10.0))
+                                        .h(px(1.5))
+                                        .bg(theme.text_secondary),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .id("window-maximize-btn")
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .w(theme.s(34.0))
+                                .h(theme.s(30.0))
+                                .rounded(theme.s(7.0))
+                                .cursor_pointer()
+                                .window_control_area(WindowControlArea::Max)
+                                .hover(|s| s.bg(theme.bg_button_hover))
+                                .child(
+                                    div()
+                                        .w(theme.s(9.0))
+                                        .h(theme.s(9.0))
+                                        .border(px(1.5))
+                                        .border_color(theme.text_secondary)
+                                        .rounded(px(1.0)),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .id("window-close-btn")
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .w(theme.s(34.0))
+                                .h(theme.s(30.0))
+                                .rounded(theme.s(7.0))
+                                .cursor_pointer()
+                                .window_control_area(WindowControlArea::Close)
+                                .hover(|s| s.bg(theme.accent_red))
+                                .child(
+                                    svg()
+                                        .flex_shrink_0()
+                                        .path("icon-close.svg")
+                                        .size(theme.s(13.0))
+                                        .text_color(theme.text_secondary),
+                                ),
+                        ),
+                )
+            });
 
         let brand = div()
             .flex()
@@ -1713,7 +1859,18 @@ impl LauncherApp {
             .group_hover("game-card", |s| s.bg(theme.bg_surface_hover))
             .border_b(px(1.6))
             .border_color(theme.border_subtle)
-            .child(div().flex_1().flex().flex_row().items_center().child(brand))
+            .child(
+                div()
+                    .id("topbar-drag-left")
+                    .flex_1()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .when(cfg!(target_os = "windows") && !fullscreen, |el| {
+                        el.window_control_area(WindowControlArea::Drag)
+                    })
+                    .child(brand),
+            )
             .child(
                 div()
                     .flex()
@@ -1729,6 +1886,15 @@ impl LauncherApp {
                     .flex_row()
                     .items_center()
                     .justify_end()
+                    .when(cfg!(target_os = "windows") && !fullscreen, |el| {
+                        el.child(
+                            div()
+                                .id("topbar-drag-right")
+                                .flex_1()
+                                .h(theme.s(30.0))
+                                .window_control_area(WindowControlArea::Drag),
+                        )
+                    })
                     .child(status_right),
             )
             .into_any_element()
@@ -1912,6 +2078,7 @@ impl Render for LauncherApp {
                 &theme,
                 viewport_w < 760.0 * theme.scale,
                 viewport_w < 560.0 * theme.scale,
+                window.is_fullscreen(),
             ))
             .child(
                 div()

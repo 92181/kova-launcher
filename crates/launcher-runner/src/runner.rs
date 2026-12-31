@@ -249,6 +249,7 @@ pub async fn launch_prepared_game(
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
+    launcher_core::process::hide_console_tokio(&mut cmd);
 
     let mut child = cmd
         .spawn()

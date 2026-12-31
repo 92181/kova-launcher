@@ -3,6 +3,7 @@ pub mod config;
 pub mod library_index;
 pub mod models;
 pub mod playtime;
+pub mod process;
 pub mod storage;
 pub mod store;
 

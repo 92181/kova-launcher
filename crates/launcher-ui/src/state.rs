@@ -66,6 +66,17 @@ impl SettingsCategory {
         SettingsCategory::DisplayInput,
     ];
 
+    pub fn available() -> Vec<SettingsCategory> {
+        Self::ALL
+            .into_iter()
+            .filter(|category| category.is_available())
+            .collect()
+    }
+
+    pub fn is_available(self) -> bool {
+        self != SettingsCategory::Compatibility || launcher_runner::linux_compatibility_supported()
+    }
+
     pub fn label(&self) -> &'static str {
         match self {
             SettingsCategory::AccountsSync => "Accounts & Sync",

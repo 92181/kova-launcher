@@ -2,6 +2,10 @@ pub mod power;
 pub mod proton_ge;
 pub mod runner;
 
+pub fn linux_compatibility_supported() -> bool {
+    cfg!(target_os = "linux")
+}
+
 pub use power::{PlatformPowerProvider, PowerAction, PowerCapabilities, SystemPowerProvider};
 pub use proton_ge::{
     ProtonGeRelease, fetch_proton_ge_releases, install_proton_ge_release,

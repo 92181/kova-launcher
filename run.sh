@@ -2,7 +2,7 @@
 set -euo pipefail
 
 RELEASE=false
-PACKAGE_TARGET=""
+PACKAGE=false
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -11,13 +11,8 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --package)
+      PACKAGE=true
       shift
-      if [[ $# -gt 0 && "$1" != --* ]]; then
-        PACKAGE_TARGET="$1"
-        shift
-      else
-        PACKAGE_TARGET="auto"
-      fi
       ;;
     --)
       shift
@@ -31,37 +26,10 @@ done
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-if [[ -n "$PACKAGE_TARGET" ]]; then
-  if [[ "$PACKAGE_TARGET" == "auto" ]]; then
-    case "$(uname -s)" in
-      MINGW*|MSYS*|CYGWIN*)
-        PACKAGE_TARGET="windows"
-        ;;
-      *)
-        if [[ -f /etc/arch-release ]] || command -v pacman >/dev/null 2>&1; then
-          PACKAGE_TARGET="arch"
-        else
-          PACKAGE_TARGET="appimage"
-        fi
-        ;;
-    esac
-  fi
-
-  case "$PACKAGE_TARGET" in
-    arch)
-      "${ROOT}/packaging/arch/package.sh"
-      ;;
-    appimage)
-      "${ROOT}/packaging/appimage/package.sh"
-      ;;
-    windows)
-      "${ROOT}/packaging/windows/package.sh"
-      ;;
-    *)
-      echo "Unknown package target: ${PACKAGE_TARGET} (expected arch, appimage, or windows)" >&2
-      exit 1
-      ;;
-  esac
+if [[ "$PACKAGE" == true ]]; then
+  "${ROOT}/packaging/arch/package.sh"
+  "${ROOT}/packaging/appimage/package.sh"
+  "${ROOT}/packaging/windows/package.sh"
   exit 0
 fi
 

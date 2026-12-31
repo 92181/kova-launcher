@@ -573,6 +573,7 @@ impl LauncherApp {
             .map(|r| r.name.clone())
             .unwrap_or_else(|| "Use Global Default".to_string());
 
+        let linux_compat = launcher_runner::linux_compatibility_supported();
         let args_focused = self.text_fields.is_active(TextFieldId::GameLaunchArgs);
         let prefix_focused = self.text_fields.is_active(TextFieldId::GameWinePrefix);
         let gid_save = game_id.clone();
@@ -656,56 +657,58 @@ impl LauncherApp {
                             .gap(theme.s(14.0))
                             .p(theme.s(24.0))
                             .overflow_y_scroll()
-                            .child(section_label(
-                                "COMPATIBILITY",
-                                "icon-compatibility.svg",
-                                theme,
-                            ))
-                            .child(setting_row_button(
-                                "icon-display.svg",
-                                "Proton / Wine Runner",
-                                "Choose the runner used for this game",
-                                &selected_runner_label,
-                                "cycle-game-runner",
-                                cx.listener(|this, _ev, _w, cx| {
-                                    this.cycle_per_game_runner(cx);
-                                }),
-                                theme,
-                            ))
-                            .child(setting_row_button(
-                                "icon-play.svg",
-                                "GameMode",
-                                "Enable Feral GameMode performance optimizations",
-                                if self.per_game_draft.gamemode_enabled {
-                                    "Enabled"
-                                } else {
-                                    "Disabled"
-                                },
-                                "toggle-game-gamemode",
-                                cx.listener(|this, _ev, _w, cx| {
-                                    this.per_game_draft.gamemode_enabled =
-                                        !this.per_game_draft.gamemode_enabled;
-                                    cx.notify();
-                                }),
-                                theme,
-                            ))
-                            .child(setting_row_button(
-                                "icon-display.svg",
-                                "MangoHud",
-                                "Show a performance overlay while playing",
-                                if self.per_game_draft.mangohud_enabled {
-                                    "Enabled"
-                                } else {
-                                    "Disabled"
-                                },
-                                "toggle-game-mangohud",
-                                cx.listener(|this, _ev, _w, cx| {
-                                    this.per_game_draft.mangohud_enabled =
-                                        !this.per_game_draft.mangohud_enabled;
-                                    cx.notify();
-                                }),
-                                theme,
-                            ))
+                            .when(linux_compat, |el| {
+                                el.child(section_label(
+                                    "COMPATIBILITY",
+                                    "icon-compatibility.svg",
+                                    theme,
+                                ))
+                                .child(setting_row_button(
+                                    "icon-display.svg",
+                                    "Proton / Wine Runner",
+                                    "Choose the runner used for this game",
+                                    &selected_runner_label,
+                                    "cycle-game-runner",
+                                    cx.listener(|this, _ev, _w, cx| {
+                                        this.cycle_per_game_runner(cx);
+                                    }),
+                                    theme,
+                                ))
+                                .child(setting_row_button(
+                                    "icon-play.svg",
+                                    "GameMode",
+                                    "Enable Feral GameMode performance optimizations",
+                                    if self.per_game_draft.gamemode_enabled {
+                                        "Enabled"
+                                    } else {
+                                        "Disabled"
+                                    },
+                                    "toggle-game-gamemode",
+                                    cx.listener(|this, _ev, _w, cx| {
+                                        this.per_game_draft.gamemode_enabled =
+                                            !this.per_game_draft.gamemode_enabled;
+                                        cx.notify();
+                                    }),
+                                    theme,
+                                ))
+                                .child(setting_row_button(
+                                    "icon-display.svg",
+                                    "MangoHud",
+                                    "Show a performance overlay while playing",
+                                    if self.per_game_draft.mangohud_enabled {
+                                        "Enabled"
+                                    } else {
+                                        "Disabled"
+                                    },
+                                    "toggle-game-mangohud",
+                                    cx.listener(|this, _ev, _w, cx| {
+                                        this.per_game_draft.mangohud_enabled =
+                                            !this.per_game_draft.mangohud_enabled;
+                                        cx.notify();
+                                    }),
+                                    theme,
+                                ))
+                            })
                             .child(section_label("LAUNCH OPTIONS", "icon-play.svg", theme))
                             .child(setting_text_row(
                                 "icon-play.svg",
@@ -720,19 +723,21 @@ impl LauncherApp {
                                 }),
                                 theme,
                             ))
-                            .child(setting_text_row(
-                                "icon-drive.svg",
-                                "Wine Prefix Path",
-                                &self.per_game_draft.wine_prefix_path,
-                                "Leave blank for automatic per-game prefix",
-                                prefix_focused,
-                                "edit-game-prefix",
-                                cx.listener(|this, _ev, _w, cx| {
-                                    this.text_fields.focus(TextFieldId::GameWinePrefix);
-                                    cx.notify();
-                                }),
-                                theme,
-                            ))
+                            .when(linux_compat, |el| {
+                                el.child(setting_text_row(
+                                    "icon-drive.svg",
+                                    "Wine Prefix Path",
+                                    &self.per_game_draft.wine_prefix_path,
+                                    "Leave blank for automatic per-game prefix",
+                                    prefix_focused,
+                                    "edit-game-prefix",
+                                    cx.listener(|this, _ev, _w, cx| {
+                                        this.text_fields.focus(TextFieldId::GameWinePrefix);
+                                        cx.notify();
+                                    }),
+                                    theme,
+                                ))
+                            })
                             .when(game.storefront == Storefront::Gog, |el| {
                                 el.child(section_label("CLOUD SAVES", "icon-cloud.svg", theme))
                                     .child(setting_row_button(

@@ -77,8 +77,10 @@ impl EpicAdapter {
             bail!("Epic authorization code cannot be empty");
         }
         let legendary = self.legendary_path()?;
-        let out = Command::new(&legendary)
-            .args(["auth", "--code", code])
+        let mut cmd = Command::new(&legendary);
+        cmd.args(["auth", "--code", code]);
+        launcher_core::process::hide_console_tokio(&mut cmd);
+        let out = cmd
             .output()
             .await
             .context("failed to spawn legendary auth")?;
@@ -114,20 +116,20 @@ impl EpicAdapter {
 
     pub async fn sign_out(&self) -> Result<()> {
         if let Ok(legendary) = self.legendary_path() {
-            let _ = Command::new(legendary)
-                .args(["auth", "--delete"])
-                .output()
-                .await;
+            let mut cmd = Command::new(legendary);
+            cmd.args(["auth", "--delete"]);
+            launcher_core::process::hide_console_tokio(&mut cmd);
+            let _ = cmd.output().await;
         }
         self.store
             .set_account(AccountInfo::signed_out(Storefront::Epic))
     }
 
     async fn query_account_username(&self, legendary: &Path) -> Result<Option<String>> {
-        let out = Command::new(legendary)
-            .args(["status", "--json"])
-            .output()
-            .await?;
+        let mut cmd = Command::new(legendary);
+        cmd.args(["status", "--json"]);
+        launcher_core::process::hide_console_tokio(&mut cmd);
+        let out = cmd.output().await?;
         if !out.status.success() {
             return Ok(None);
         }
@@ -147,6 +149,7 @@ impl EpicAdapter {
             .arg("--base-path")
             .arg(base_dir)
             .arg("-y");
+        launcher_core::process::hide_console_tokio(&mut cmd);
         Ok(cmd)
     }
 }
@@ -159,8 +162,10 @@ impl StorefrontProvider for EpicAdapter {
 
     async fn sync_library(&self) -> Result<Vec<GameRecord>> {
         let legendary = self.legendary_path()?;
-        let list_out = Command::new(&legendary)
-            .args(["list", "--json"])
+        let mut list_cmd = Command::new(&legendary);
+        list_cmd.args(["list", "--json"]);
+        launcher_core::process::hide_console_tokio(&mut list_cmd);
+        let list_out = list_cmd
             .output()
             .await
             .context("failed to execute `legendary list --json`")?;
@@ -171,11 +176,10 @@ impl StorefrontProvider for EpicAdapter {
             bail!("legendary list failed: {err}");
         }
 
-        let status_out = Command::new(&legendary)
-            .args(["status", "--json"])
-            .output()
-            .await
-            .ok();
+        let mut status_cmd = Command::new(&legendary);
+        status_cmd.args(["status", "--json"]);
+        launcher_core::process::hide_console_tokio(&mut status_cmd);
+        let status_out = status_cmd.output().await.ok();
 
         let list_json = String::from_utf8_lossy(&list_out.stdout);
         let status_json = status_out
@@ -216,8 +220,10 @@ impl StorefrontProvider for EpicAdapter {
 
     async fn uninstall(&self, game: &GameRecord) -> Result<()> {
         let legendary = self.legendary_path()?;
-        let out = Command::new(legendary)
-            .args(["uninstall", &game.store_app_id, "-y"])
+        let mut cmd = Command::new(legendary);
+        cmd.args(["uninstall", &game.store_app_id, "-y"]);
+        launcher_core::process::hide_console_tokio(&mut cmd);
+        let out = cmd
             .output()
             .await
             .context("failed to run legendary uninstall")?;
@@ -244,6 +250,7 @@ impl StorefrontProvider for EpicAdapter {
         if cfg.epic.offline_mode {
             cmd.arg("--offline");
         }
+        launcher_core::process::hide_console_tokio(&mut cmd);
         let out = cmd
             .output()
             .await

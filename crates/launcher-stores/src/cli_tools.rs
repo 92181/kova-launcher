@@ -99,10 +99,10 @@ pub fn find_in_path(binary: &str) -> Option<PathBuf> {
 }
 
 fn probe_version(exe: &Path) -> Option<String> {
-    let out = std::process::Command::new(exe)
-        .arg("--version")
-        .output()
-        .ok()?;
+    let mut cmd = std::process::Command::new(exe);
+    cmd.arg("--version");
+    launcher_core::process::hide_console_std(&mut cmd);
+    let out = cmd.output().ok()?;
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
     let line = stdout
@@ -130,9 +130,9 @@ pub async fn install_tool_from_github(
     kind: CliToolKind,
     paths: &LauncherPaths,
 ) -> Result<PathBuf> {
-    #[cfg(target_os = "windows")]
+    #[cfg(not(target_os = "linux"))]
     if kind == CliToolKind::UmuRun {
-        anyhow::bail!("umu-run is only needed on Linux");
+        anyhow::bail!("umu-run is only available on Linux");
     }
 
     let client = Client::builder()

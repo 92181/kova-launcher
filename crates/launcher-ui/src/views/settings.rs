@@ -1,5 +1,5 @@
 use crate::app::LauncherApp;
-use crate::state::{ActiveModal, SettingsCategory, format_bytes};
+use crate::state::{SettingsCategory, format_bytes};
 use crate::text_input::TextFieldId;
 use crate::theme::{Theme, accent_rgb};
 use gpui::{
@@ -17,6 +17,12 @@ impl LauncherApp {
         theme: &Theme,
     ) -> AnyElement {
         let compact = f32::from(window.viewport_size().width) < 780.0 * theme.scale;
+        let categories = SettingsCategory::available();
+        let active_category = if self.settings_category.is_available() {
+            self.settings_category
+        } else {
+            SettingsCategory::AccountsSync
+        };
         let mut sidebar = div()
             .flex()
             .gap(theme.s(8.0))
@@ -42,8 +48,8 @@ impl LauncherApp {
             );
         }
 
-        for (idx, cat) in SettingsCategory::ALL.iter().enumerate() {
-            let selected = *cat == self.settings_category;
+        for (idx, cat) in categories.iter().enumerate() {
+            let selected = *cat == active_category;
             let cat_copy = *cat;
             let show_focus =
                 self.input_mode == InputMode::Controller && self.settings_cat_focus == idx;
@@ -136,7 +142,7 @@ impl LauncherApp {
             );
         }
 
-        let panel: AnyElement = match self.settings_category {
+        let panel: AnyElement = match active_category {
             SettingsCategory::AccountsSync => self.render_settings_accounts(cx, theme),
             SettingsCategory::Appearance => self.render_settings_appearance(cx, theme),
             SettingsCategory::StorageCli => self.render_settings_storage(cx, theme),
@@ -144,7 +150,7 @@ impl LauncherApp {
             SettingsCategory::DisplayInput => self.render_settings_display(cx, theme),
         };
 
-        let (cat_title, cat_subtitle) = match self.settings_category {
+        let (cat_title, cat_subtitle) = match active_category {
             SettingsCategory::AccountsSync => (
                 "Accounts & Library Sync",
                 "Connect storefront accounts and keep libraries up to date",
@@ -194,7 +200,7 @@ impl LauncherApp {
                     .border_color(theme.border_subtle)
                     .gap(theme.s(20.0))
                     .child(settings_header(
-                        self.settings_category.icon_path(),
+                        active_category.icon_path(),
                         cat_title,
                         cat_subtitle,
                         theme,
@@ -208,6 +214,8 @@ impl LauncherApp {
         let steam_acc = self.store.get_account(Storefront::Steam);
         let gog_acc = self.store.get_account(Storefront::Gog);
         let epic_acc = self.store.get_account(Storefront::Epic);
+        let gog_embedded = launcher_stores::gog::embedded_login_available();
+        let epic_embedded = launcher_stores::epic::embedded_login_available();
 
         div()
             .flex()
@@ -287,17 +295,17 @@ impl LauncherApp {
                             .gap(theme.s(10.0))
                             .child(action_btn(
                                 "gog-login-btn",
-                                "Sign In via Browser",
+                                if gog_embedded {
+                                    "Sign In"
+                                } else {
+                                    "Sign In via Browser"
+                                },
                                 theme.accent_blue,
-                                cx.listener(|this, _ev, _w, cx| {
-                                    if launcher_stores::gog::embedded_login_available() {
+                                cx.listener(move |this, _ev, _w, cx| {
+                                    if gog_embedded {
                                         this.start_embedded_gog_login(cx);
                                     } else {
-                                        cx.open_url(launcher_stores::gog::GOG_OAUTH_URL);
-                                        this.settings_draft.auth_code_input.clear();
-                                        this.modal = ActiveModal::AuthPrompt(Storefront::Gog);
-                                        this.text_fields.focus(TextFieldId::AuthCode);
-                                        cx.notify();
+                                        this.open_browser_auth_prompt(Storefront::Gog, cx);
                                     }
                                 }),
                                 theme,
@@ -334,17 +342,17 @@ impl LauncherApp {
                             .gap(theme.s(10.0))
                             .child(action_btn(
                                 "epic-login-btn",
-                                "Sign In via Browser",
+                                if epic_embedded {
+                                    "Sign In"
+                                } else {
+                                    "Sign In via Browser"
+                                },
                                 theme.accent_blue,
-                                cx.listener(|this, _ev, _w, cx| {
-                                    if launcher_stores::epic::embedded_login_available() {
+                                cx.listener(move |this, _ev, _w, cx| {
+                                    if epic_embedded {
                                         this.start_embedded_epic_login(cx);
                                     } else {
-                                        cx.open_url(launcher_stores::epic::EPIC_OAUTH_URL);
-                                        this.settings_draft.auth_code_input.clear();
-                                        this.modal = ActiveModal::AuthPrompt(Storefront::Epic);
-                                        this.text_fields.focus(TextFieldId::AuthCode);
-                                        cx.notify();
+                                        this.open_browser_auth_prompt(Storefront::Epic, cx);
                                     }
                                 }),
                                 theme,

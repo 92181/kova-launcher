@@ -193,7 +193,10 @@ impl SteamAdapter {
             {
                 let exe = root.join("steam.exe");
                 if exe.exists() {
-                    let _ = std::process::Command::new(exe).arg("-silent").spawn();
+                    let mut cmd = std::process::Command::new(exe);
+                    cmd.arg("-silent");
+                    launcher_core::process::hide_console_std(&mut cmd);
+                    let _ = cmd.spawn();
                 }
             }
             #[cfg(target_os = "linux")]
@@ -208,9 +211,10 @@ impl SteamAdapter {
     pub fn open_steam_uri(uri: &str) -> Result<()> {
         #[cfg(target_os = "windows")]
         {
-            std::process::Command::new("cmd")
-                .args(["/C", "start", "", uri])
-                .spawn()
+            let mut cmd = std::process::Command::new("cmd");
+            cmd.args(["/C", "start", "", uri]);
+            launcher_core::process::hide_console_std(&mut cmd);
+            cmd.spawn()
                 .with_context(|| format!("failed to launch Steam URI {uri}"))?;
         }
         #[cfg(target_os = "linux")]

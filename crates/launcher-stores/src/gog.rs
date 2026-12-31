@@ -60,10 +60,12 @@ impl GogAdapter {
         let gogdl = self.gogdl_path()?;
         let auth_path = self.auth_config_path();
 
-        let output = Command::new(&gogdl)
-            .arg("--auth-config-path")
+        let mut cmd = Command::new(&gogdl);
+        cmd.arg("--auth-config-path")
             .arg(&auth_path)
-            .args(["auth", "--code", &code])
+            .args(["auth", "--code", &code]);
+        launcher_core::process::hide_console_tokio(&mut cmd);
+        let output = cmd
             .output()
             .await
             .context("failed to spawn gogdl auth")?;
@@ -261,6 +263,7 @@ impl GogAdapter {
             .arg(install_dir)
             .arg("--platform")
             .arg(platform);
+        launcher_core::process::hide_console_tokio(&mut cmd);
         Ok(cmd)
     }
 
@@ -277,8 +280,8 @@ impl GogAdapter {
             return Ok(());
         }
 
-        let status = Command::new(gogdl)
-            .arg("--auth-config-path")
+        let mut cmd = Command::new(gogdl);
+        cmd.arg("--auth-config-path")
             .arg(&auth_path)
             .args([
                 "save-sync",
@@ -286,9 +289,9 @@ impl GogAdapter {
                 &game.store_app_id,
                 "--path",
                 &install_path.to_string_lossy(),
-            ])
-            .status()
-            .await;
+            ]);
+        launcher_core::process::hide_console_tokio(&mut cmd);
+        let status = cmd.status().await;
 
         if let Err(err) = status {
             debug!("gogdl save-sync failed for {}: {err}", game.title);
@@ -417,23 +420,66 @@ pub fn embedded_login_available() -> bool {
     embedded_login_helper_path().is_some()
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(target_os = "windows")]
+fn webview2_runtime_available() -> bool {
+    static AVAILABLE: OnceLock<bool> = OnceLock::new();
+    *AVAILABLE.get_or_init(|| {
+        const KEYS: [&str; 3] = [
+            r"HKCU\Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+            r"HKLM\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+            r"HKLM\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+        ];
+        for key in KEYS {
+            let mut cmd = std::process::Command::new("reg");
+            cmd.args(["query", key, "/v", "pv"]);
+            launcher_core::process::hide_console_std(&mut cmd);
+            let Ok(out) = cmd.output() else {
+                continue;
+            };
+            if !out.status.success() {
+                continue;
+            }
+            let text = String::from_utf8_lossy(&out.stdout);
+            for line in text.lines() {
+                if let Some(idx) = line.find("REG_SZ") {
+                    let version = line[idx + "REG_SZ".len()..].trim();
+                    if !version.is_empty() && version != "0.0.0.0" {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    })
+}
+
+#[cfg(not(target_os = "windows"))]
+fn webview2_runtime_available() -> bool {
+    false
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn embedded_login_helper_path() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
+    if cfg!(target_os = "windows") {
+        return webview2_runtime_available().then_some(exe);
+    }
     let helper = exe.parent()?.join("gog-login-helper");
     helper.is_file().then_some(helper)
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 fn embedded_login_helper_path() -> Option<PathBuf> {
     None
 }
 
 pub async fn run_embedded_login_window(start_url: &str, title: &str) -> Result<String> {
     let helper = embedded_login_helper_path().context("embedded login helper is not available")?;
-    let mut child = Command::new(&helper)
-        .arg(start_url)
-        .arg(title)
+    let mut command = Command::new(&helper);
+    #[cfg(target_os = "windows")]
+    command.arg("--kova-login-helper");
+    command.arg(start_url).arg(title);
+    let mut child = command
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .spawn()
