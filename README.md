@@ -48,6 +48,29 @@ Kova can download `gogdl`, `legendary`, and `umu-run` for you from **Settings â†
 | Windows | Secondary | Native launch and power code paths; Linux remains the primary platform |
 | macOS | Not supported | No platform integration or runtime support currently |
 
+## Installation
+
+### Arch Linux (AUR / yay)
+
+```bash
+yay -S kova-launcher
+```
+
+### Ubuntu / Linux (AppImage)
+
+Download `kova-launcher-<version>-x86_64.AppImage` from the release artifacts, then:
+
+```bash
+chmod +x kova-launcher-*.AppImage
+./kova-launcher-*.AppImage
+```
+
+No apt repository or Snap installation is required.
+
+### Windows
+
+Download `kova-launcher-<version>-windows-x64.exe` from the release artifacts and run it.
+
 ## Build & Run
 
 ```bash

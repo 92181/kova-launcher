@@ -4,8 +4,9 @@ pkgver=0.1.0
 pkgrel=1
 pkgdesc="Game launcher for Linux and Steam Deck"
 arch=('x86_64' 'aarch64')
-url="https://github.com/OWNER/kova-launcher"
+url="https://github.com/92181/kova-launcher"
 license=('MIT')
+options=('!lto')
 depends=('wayland' 'libxkbcommon' 'libx11' 'libxcursor' 'libxi' 'libxcb' 'fontconfig' 'freetype2' 'vulkan-icd-loader' 'alsa-lib' 'libglvnd')
 makedepends=('rustup')
 optdepends=(
@@ -16,7 +17,7 @@ optdepends=(
   'legendary: Epic Games integration'
   'umu-launcher: Proton runner support'
 )
-source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+source=("$pkgname-$pkgver.tar.gz")
 sha256sums=('SKIP')
 
 build() {

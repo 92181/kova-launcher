@@ -40,10 +40,8 @@ if [[ -n "$PACKAGE_TARGET" ]]; then
       *)
         if [[ -f /etc/arch-release ]] || command -v pacman >/dev/null 2>&1; then
           PACKAGE_TARGET="arch"
-        elif command -v snapcraft >/dev/null 2>&1; then
-          PACKAGE_TARGET="snap"
         else
-          PACKAGE_TARGET="arch"
+          PACKAGE_TARGET="appimage"
         fi
         ;;
     esac
@@ -53,14 +51,14 @@ if [[ -n "$PACKAGE_TARGET" ]]; then
     arch)
       "${ROOT}/packaging/arch/package.sh"
       ;;
-    snap)
-      "${ROOT}/packaging/snap/package.sh"
+    appimage)
+      "${ROOT}/packaging/appimage/package.sh"
       ;;
     windows)
       "${ROOT}/packaging/windows/package.sh"
       ;;
     *)
-      echo "Unknown package target: ${PACKAGE_TARGET} (expected arch, snap, or windows)" >&2
+      echo "Unknown package target: ${PACKAGE_TARGET} (expected arch, appimage, or windows)" >&2
       exit 1
       ;;
   esac

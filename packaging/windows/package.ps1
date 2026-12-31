@@ -8,12 +8,9 @@ Set-Location $Root
 
 cargo build --release --locked -p launcher-ui
 
-$DistDir = Join-Path $Root "dist\windows"
-New-Item -ItemType Directory -Force -Path $DistDir | Out-Null
+$OutDir = Join-Path $Root "dist"
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
-Copy-Item (Join-Path $Root "target\release\launcher-ui.exe") (Join-Path $DistDir "kova-launcher.exe") -Force
-Copy-Item (Join-Path $Root "packaging\kova-launcher.ico") (Join-Path $DistDir "kova-launcher.ico") -Force
-
-$ZipPath = Join-Path $Root "dist\kova-launcher-$Version-windows-x64.zip"
-Compress-Archive -Path (Join-Path $DistDir "*") -DestinationPath $ZipPath -Force
-Write-Host "Created $ZipPath"
+$Output = Join-Path $OutDir "kova-launcher-$Version-windows-x64.exe"
+Copy-Item (Join-Path $Root "target\release\launcher-ui.exe") $Output -Force
+Write-Host "Created $Output"

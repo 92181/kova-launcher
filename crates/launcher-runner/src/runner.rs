@@ -101,6 +101,7 @@ pub fn discover_runners(
     runners
 }
 
+#[cfg(target_os = "linux")]
 fn runner_arch_matches(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     match std::env::consts::ARCH {
