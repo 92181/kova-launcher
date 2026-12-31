@@ -1,0 +1,126 @@
+# Kova Launcher
+
+A keyboard, mouse, and controller-friendly game launcher for Linux and Steam Deck, built in Rust with GPUI. Kova unifies Steam, GOG, and Epic Games libraries in one interface, with local game discovery, download management, artwork, playtime tracking, and Proton/Wine compatibility controls.
+
+## Features
+
+- **Unified library** across Steam, GOG, and Epic Games
+- **Local-first discovery**
+  - Steam libraries are discovered from local manifests, with an optional custom Steam path
+  - GOG games are discovered and downloaded through `gogdl`
+  - Epic Games titles are discovered through `legendary`; Unreal Engine plugins/marketplace assets are skipped
+- **Library tools**: search, favorites, hiding, installed/storefront filters, playtime sort, and artwork
+- **Download manager**
+  - GOG and Epic downloads with live progress, speed, ETA, pause/resume, and cancel
+  - Steam downloads are shown as client-managed/read-only
+  - Persistent download queue with configurable concurrency
+- **Proton/Wine compatibility**
+  - System Native, Wine, and Proton runners
+  - Proton-GE release fetcher and installer with live progress, architecture matching, and SHA512 verification
+  - Per-game runner, Wine prefix, launch arguments, GameMode, MangoHud, and GOG cloud-save settings
+  - Manual library entry removal without uninstalling files
+- **Gamepad-first UI**
+  - Spatial controller navigation and input mode detection
+  - Auto / Xbox / PlayStation / Steam Deck glyph styles
+  - Keyboard shortcuts including Tab/Shift+Tab navigation, Ctrl+F search, and F11/Alt+Enter fullscreen
+- **Session controls** with power menu and safety confirmation when games/downloads are active
+
+## Requirements
+
+- **Rust nightly** (configured via `rust-toolchain.toml`)
+- Cargo
+- Linux with X11 or Wayland (primary target, including Steam Deck)
+- Optional runtime tools:
+  - `gogdl` for GOG
+  - `legendary` for Epic Games
+  - `umu-run` for launching Windows games with Proton
+  - `wine` if using a Wine runner
+  - `gamemoderun` and/or `mangohud` for optional wrappers
+
+Kova can download `gogdl`, `legendary`, and `umu-run` for you from **Settings → Storage & CLI Tools**.
+
+## OS Compatibility
+
+| OS | Status | Notes |
+| --- | --- | --- |
+| Linux (x86_64 / aarch64) | Primary | X11 and Wayland; full library, download, compatibility, and controller support |
+| SteamOS / Steam Deck | Primary | Designed for handheld/gamepad navigation, Proton-GE management, and session power controls |
+| Windows | Secondary | Native launch and power code paths; Linux remains the primary platform |
+| macOS | Not supported | No platform integration or runtime support currently |
+
+## Build & Run
+
+```bash
+cargo build --release -p launcher-ui
+./run.sh
+```
+
+Or directly:
+
+```bash
+cargo run --release -p launcher-ui
+```
+
+The app stores runtime data under the platform data/config directories resolved for `deck-launcher`:
+
+- Config: `~/.config/deck-launcher/config.toml`
+- Data: `~/.local/share/deck-launcher/`
+  - `library.redb` — library, playtime, downloads
+  - `bin/` — managed CLI tools (`gogdl`, `legendary`, `umu-run`)
+  - `runners/` — installed Proton-GE runners
+  - `prefixes/` — per-game Wine/Proton prefixes
+  - `artwork/` — cached cover/hero images
+- Auth files: `~/.config/deck-launcher/auth/`
+
+Default game install roots:
+
+- GOG: `~/Games/GOG`
+- Epic Games: `~/Games/Epic`
+
+Paths can be changed in **Settings**.
+
+## Storefront Setup
+
+1. Install `gogdl`, `legendary`, and `umu-run` from **Settings → Storage & CLI Tools** if they are not already installed or auto-detected.
+2. Sign in to GOG and Epic Games in **Settings → Accounts & Sync**. Steam uses local discovery only and does not require an API key or Steam64 ID.
+3. Sync your libraries from the Library screen. Set custom Steam paths or GOG/Epic install roots in **Settings** if needed.
+4. Configure Proton/Wine, GameMode, and MangoHud defaults in **Settings → Compatibility**, then launch games from the Library or game detail screen.
+
+## Compatibility Setup
+
+Windows games on Linux require Proton via `umu-run` or a Wine runner.
+
+1. In **Settings → Compatibility**, install `umu-run` if missing.
+2. Use **Fetch Latest Proton-GE Releases** to list available runners.
+3. Download a Proton-GE release for your architecture — Kova selects the matching asset and verifies its SHA512 checksum while streaming the download.
+4. Choose a default runner globally or override it per game from **Game Settings**.
+5. GameMode and MangoHud can be enabled globally or per game when their binaries are installed.
+
+## Controls
+
+- **Mouse / touch** — click cards, tabs, menus, and buttons
+- **Keyboard**
+  - Arrow keys — navigate
+  - Enter — confirm / launch
+  - Escape — back / open power menu from root
+  - Tab / Shift+Tab — cycle Library, Downloads, Settings, and Power
+  - Ctrl+F — focus library search
+  - F11 / Alt+Enter — toggle fullscreen
+- **Controller** — navigate with spatial grid/controller events; glyphs follow the selected style in Settings
+
+## Workspace Layout
+
+| Crate | Responsibility |
+| --- | --- |
+| `crates/launcher-core` | Config, models, paths, library index/store, playtime |
+| `crates/launcher-stores` | Steam local discovery, GOG/Epic adapters, downloads, CLI tools |
+| `crates/launcher-runner` | Runner discovery, Proton-GE install, launch commands, power actions |
+| `crates/launcher-input` | Gamepad handling, input mapping, spatial navigation |
+| `crates/launcher-ui` | GPUI application, views, theming, embedded assets |
+
+## Tests
+
+```bash
+cargo test --workspace
+cargo check --workspace
+```

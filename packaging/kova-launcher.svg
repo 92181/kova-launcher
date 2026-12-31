@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect width="64" height="64" rx="14" fill="#0d1117"/>
+  <path d="M0-35C33-39 79-72 64-100 42-117 10-121-13-116 42-114 43-68 0-35Z" transform="translate(32 32) scale(.22)" fill="#ffffff"/>
+  <path d="M0-35C33-39 79-72 64-100 42-117 10-121-13-116 42-114 43-68 0-35Z" transform="translate(32 32) scale(.22) rotate(45)" fill="#ffffff"/>
+  <path d="M0-35C33-39 79-72 64-100 42-117 10-121-13-116 42-114 43-68 0-35Z" transform="translate(32 32) scale(.22) rotate(90)" fill="#ffffff"/>
+  <path d="M0-35C33-39 79-72 64-100 42-117 10-121-13-116 42-114 43-68 0-35Z" transform="translate(32 32) scale(.22) rotate(135)" fill="#ffffff"/>
+  <path d="M0-35C33-39 79-72 64-100 42-117 10-121-13-116 42-114 43-68 0-35Z" transform="translate(32 32) scale(.22) rotate(180)" fill="#ffffff"/>
+  <path d="M0-35C33-39 79-72 64-100 42-117 10-121-13-116 42-114 43-68 0-35Z" transform="translate(32 32) scale(.22) rotate(225)" fill="#ffffff"/>
+  <path d="M0-35C33-39 79-72 64-100 42-117 10-121-13-116 42-114 43-68 0-35Z" transform="translate(32 32) scale(.22) rotate(270)" fill="#ffffff"/>
+  <path d="M0-35C33-39 79-72 64-100 42-117 10-121-13-116 42-114 43-68 0-35Z" transform="translate(32 32) scale(.22) rotate(315)" fill="#ffffff"/>
+</svg>

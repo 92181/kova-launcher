@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Kova Launcher
+Comment=Game launcher for Linux and Steam Deck
+Exec=launcher-ui
+Icon=kova-launcher
+Terminal=false
+Categories=Game;Utility;
+Keywords=steam;gog;epic;games;launcher;
+StartupNotify=true

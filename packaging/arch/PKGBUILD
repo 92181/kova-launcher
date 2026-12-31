@@ -1,0 +1,34 @@
+# Maintainer: Kova Launcher <maintainer@example.com>
+pkgname=kova-launcher
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Game launcher for Linux and Steam Deck"
+arch=('x86_64' 'aarch64')
+url="https://github.com/OWNER/kova-launcher"
+license=('MIT')
+depends=('wayland' 'libxkbcommon' 'libx11' 'libxcursor' 'libxi' 'libxcb' 'fontconfig' 'freetype2' 'vulkan-icd-loader' 'alsa-lib' 'libglvnd')
+makedepends=('rustup')
+optdepends=(
+  'wine: Wine runner support'
+  'gamemode: GameMode wrapper'
+  'mangohud: MangoHud overlay'
+  'gogdl: GOG integration'
+  'legendary: Epic Games integration'
+  'umu-launcher: Proton runner support'
+)
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cd "$pkgname-$pkgver"
+  rustup toolchain install nightly --profile minimal
+  rustup run nightly cargo build --release --locked -p launcher-ui
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  install -Dm755 target/release/launcher-ui "$pkgdir/usr/bin/launcher-ui"
+  install -Dm644 packaging/kova-launcher.desktop "$pkgdir/usr/share/applications/kova-launcher.desktop"
+  install -Dm644 packaging/kova-launcher.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/kova-launcher.svg"
+  install -Dm644 packaging/kova-launcher.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/kova-launcher.png"
+}

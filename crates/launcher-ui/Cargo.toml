@@ -1,0 +1,21 @@
+[package]
+name = "launcher-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+gpui.workspace = true
+gpui_platform.workspace = true
+jiff = "0.2"
+launcher-core = { path = "../launcher-core" }
+launcher-input = { path = "../launcher-input" }
+launcher-runner = { path = "../launcher-runner" }
+launcher-stores = { path = "../launcher-stores" }
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[build-dependencies]
+embed-resource = "3"

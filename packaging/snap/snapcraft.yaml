@@ -1,0 +1,62 @@
+name: kova-launcher
+base: core24
+version: '0.1.0'
+summary: Game launcher for Linux and Steam Deck
+description: |
+  Kova Launcher unifies Steam, GOG, and Epic Games libraries in a
+  controller-friendly interface with download management and
+  Proton/Wine compatibility controls.
+grade: stable
+confinement: classic
+icon: ../kova-launcher.png
+
+architectures:
+  - build-on: amd64
+  - build-on: arm64
+
+apps:
+  kova-launcher:
+    command: bin/launcher-ui
+    desktop: usr/share/applications/kova-launcher.desktop
+
+parts:
+  kova-launcher:
+    plugin: rust
+    source: ../..
+    rust-channel: nightly
+    build-packages:
+      - ca-certificates
+      - pkg-config
+      - libxkbcommon-dev
+      - libwayland-dev
+      - libx11-dev
+      - libxcursor-dev
+      - libxi-dev
+      - libxcb1-dev
+      - libxcb-xkb-dev
+      - libxkbcommon-x11-dev
+      - libvulkan-dev
+      - libfontconfig1-dev
+      - libfreetype-dev
+      - libasound2-dev
+      - libgl1-mesa-dev
+    stage-packages:
+      - libxkbcommon0
+      - libwayland-client0
+      - libx11-6
+      - libxcursor1
+      - libxi6
+      - libxcb1
+      - libxcb-xkb1
+      - libxkbcommon-x11-0
+      - libvulkan1
+      - libfontconfig1
+      - libfreetype6
+      - libasound2t64
+      - libgl1
+      - libegl1
+    override-stage: |
+      craftctl default
+      install -Dm644 "$CRAFT_PART_SRC/packaging/kova-launcher.desktop" "$CRAFT_STAGE/usr/share/applications/kova-launcher.desktop"
+      install -Dm644 "$CRAFT_PART_SRC/packaging/kova-launcher.svg" "$CRAFT_STAGE/usr/share/icons/hicolor/scalable/apps/kova-launcher.svg"
+      install -Dm644 "$CRAFT_PART_SRC/packaging/kova-launcher.png" "$CRAFT_STAGE/usr/share/icons/hicolor/256x256/apps/kova-launcher.png"
