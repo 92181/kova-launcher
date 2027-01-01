@@ -1,6 +1,7 @@
 use crate::app::LauncherApp;
 use crate::state::{ format_bytes, format_eta, format_speed };
 use crate::theme::Theme;
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement,
     Context,
@@ -17,7 +18,6 @@ use gpui::{
     svg,
 };
 use launcher_core::{ DownloadStatus, DownloadTask, Storefront };
-use launcher_input::InputMode;
 use launcher_stores::query_disk_space;
 
 impl LauncherApp {
@@ -48,6 +48,12 @@ impl LauncherApp {
         disk_paths.extend(steam.discover_library_folders());
         let disk_info = query_disk_space(&disk_paths);
 
+        let controller_focus = if self.nav_focus_active() {
+            Some(self.downloads_focus_idx)
+        } else {
+            None
+        };
+        let mut action_index = 0usize;
         let mut content = div()
             .id("downloads-scroll")
             .flex()
@@ -144,10 +150,24 @@ impl LauncherApp {
                     )
             );
         } else {
-            for (i, task) in active_or_queued.iter().enumerate() {
-                let is_focused =
-                    self.input_mode == InputMode::Controller && self.downloads_focus_idx == i;
-                content = content.child(self.render_download_card(task, is_focused, cx, theme));
+            for task in &active_or_queued {
+                let action_count = if task.is_read_only { 1 } else { 2 };
+                let start = action_index;
+                let is_focused = controller_focus
+                    .is_some_and(|focus| focus >= start && focus < start + action_count);
+                let open_focused = task.is_read_only && controller_focus == Some(start);
+                let toggle_focused = !task.is_read_only && controller_focus == Some(start);
+                let cancel_focused = !task.is_read_only && controller_focus == Some(start + 1);
+                action_index += action_count;
+                content = content.child(self.render_download_card(
+                    task,
+                    is_focused,
+                    open_focused,
+                    toggle_focused,
+                    cancel_focused,
+                    cx,
+                    theme,
+                ));
             }
         }
 
@@ -196,6 +216,10 @@ impl LauncherApp {
             for task in &completed {
                 let gid = task.game_id.clone();
                 let tid = task.task_id.clone();
+                let launch_focused = controller_focus == Some(action_index);
+                let clear_focused = controller_focus == Some(action_index + 1);
+                let card_focused = launch_focused || clear_focused;
+                action_index += 2;
                 content = content.child(
                     div()
                         .flex()
@@ -206,7 +230,11 @@ impl LauncherApp {
                         .rounded(theme.s(16.0))
                         .bg(theme.bg_surface)
                         .border(px(1.6))
-                        .border_color(theme.border_subtle)
+                        .border_color(if card_focused {
+                            theme.border_focus
+                        } else {
+                            theme.border_subtle
+                        })
                         .child(
                             div()
                                 .flex()
@@ -258,6 +286,9 @@ impl LauncherApp {
                                         .text_size(theme.s(13.0))
                                         .font_weight(FontWeight::BOLD)
                                         .text_color(gpui::rgb(0xffffff))
+                                        .when(launch_focused, |el| {
+                                            el.shadow(focus_shadow(theme))
+                                        })
                                         .on_click(
                                             cx.listener(move |this, _ev, _w, cx| {
                                                 this.launch_game(gid.clone(), cx);
@@ -288,6 +319,9 @@ impl LauncherApp {
                                         .cursor_pointer()
                                         .text_size(theme.s(13.0))
                                         .text_color(theme.text_secondary)
+                                        .when(clear_focused, |el| {
+                                            el.shadow(focus_shadow(theme))
+                                        })
                                         .on_click(
                                             cx.listener(move |this, _ev, _w, cx| {
                                                 let _ = this.store.remove_download_task(&tid);
@@ -391,6 +425,9 @@ impl LauncherApp {
         &self,
         task: &DownloadTask,
         is_focused: bool,
+        open_focused: bool,
+        toggle_focused: bool,
+        cancel_focused: bool,
         cx: &mut Context<Self>,
         theme: &Theme
     ) -> AnyElement {
@@ -428,6 +465,7 @@ impl LauncherApp {
                     .cursor_pointer()
                     .text_size(theme.s(12.0))
                     .text_color(theme.accent_blue)
+                    .when(open_focused, |el| el.shadow(focus_shadow(theme)))
                     .on_click(
                         cx.listener(|this, _ev, _w, cx| {
                             let _ =
@@ -461,6 +499,7 @@ impl LauncherApp {
                         .cursor_pointer()
                         .text_size(theme.s(12.0))
                         .text_color(theme.text_primary)
+                        .when(toggle_focused, |el| el.shadow(focus_shadow(theme)))
                         .on_click(
                             cx.listener(move |this, _ev, _w, cx| {
                                 if is_paused {
@@ -493,6 +532,7 @@ impl LauncherApp {
                         .cursor_pointer()
                         .text_size(theme.s(12.0))
                         .text_color(theme.accent_red)
+                        .when(cancel_focused, |el| el.shadow(focus_shadow(theme)))
                         .on_click(
                             cx.listener(move |this, _ev, _w, cx| {
                                 this.cancel_download(tid_cancel.clone(), cx);
@@ -574,4 +614,9 @@ impl LauncherApp {
             )
             .into_any_element()
     }
+}
+
+fn focus_shadow(theme: &Theme) -> Vec<gpui::BoxShadow> {
+    vec![gpui::BoxShadow::new(px(0.0), px(0.0), theme.border_focus.into())
+        .spread_radius(px(2.5))]
 }

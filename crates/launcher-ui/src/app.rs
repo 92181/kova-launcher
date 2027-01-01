@@ -1,6 +1,6 @@
 use crate::state::{
-    ActiveModal, AppTab, PerGameDraft, ProtonInstallProgress, SettingsCategory, SettingsDraft,
-    ShutdownOption, ToastMessage,
+    ActiveModal, AppTab, LIBRARY_DROPDOWN_FILTERS, LibraryToolbarItem, PerGameDraft,
+    ProtonInstallProgress, SettingsCategory, SettingsDraft, ShutdownOption, ToastMessage,
 };
 use crate::text_input::{TextFieldId, TextFieldState, handle_text_key_event};
 use crate::theme::Theme;
@@ -10,8 +10,8 @@ use gpui::{
     WindowControlArea, div, px, svg,
 };
 use launcher_core::{
-    ArtworkKind, GameId, GameLaunchConfig, GameRecord, InstallState, LibraryFilter, LibraryQuery,
-    LibraryStore, Storefront,
+    AccentColor, ArtworkKind, GameId, GameLaunchConfig, GameRecord, InstallState, LibraryFilter,
+    LibraryQuery, LibraryStore, Storefront, ThemeMode, UiScale,
 };
 use launcher_input::{
     ControllerStatus, GamepadEvent, GamepadManager, InputMode, NavAction, SpatialGrid,
@@ -30,6 +30,14 @@ use std::time::{Duration, Instant};
 use tokio::runtime::Runtime;
 use tracing::info;
 
+enum DownloadAction {
+    OpenSteam,
+    Toggle { task_id: String, is_paused: bool },
+    Cancel(String),
+    Launch(GameId),
+    Clear(String),
+}
+
 pub struct LauncherApp {
     pub store: LibraryStore,
     pub downloads: DownloadManager,
@@ -40,6 +48,7 @@ pub struct LauncherApp {
 
     pub focus_handle: FocusHandle,
     pub input_mode: InputMode,
+    pub keyboard_nav: bool,
     pub controller_status: ControllerStatus,
 
     pub active_tab: AppTab,
@@ -62,6 +71,8 @@ pub struct LauncherApp {
     pub clock_label: String,
     pub toast: Option<ToastMessage>,
     pub library_filter_menu_open: bool,
+    pub library_toolbar_focus: Option<LibraryToolbarItem>,
+    pub library_filter_menu_focus: usize,
 }
 
 impl LauncherApp {
@@ -80,6 +91,7 @@ impl LauncherApp {
         let steam_root = SteamAdapter::new(store.clone()).locate_steam_root();
 
         let settings_draft = SettingsDraft {
+            panel_focus: None,
             steam_path: cfg
                 .steam
                 .custom_steam_path
@@ -114,6 +126,7 @@ impl LauncherApp {
             _gamepad: gamepad,
             focus_handle,
             input_mode: InputMode::Pointer,
+            keyboard_nav: false,
             controller_status: ControllerStatus::default(),
             active_tab: AppTab::Library,
             query,
@@ -136,6 +149,8 @@ impl LauncherApp {
             clock_label: current_clock_label(),
             toast: None,
             library_filter_menu_open: false,
+            library_toolbar_focus: None,
+            library_filter_menu_focus: 0,
         };
 
         app.spawn_background_workers(gamepad_rx, cx);
@@ -235,12 +250,272 @@ impl LauncherApp {
         self.grid.set_layout(self.filtered_games.len(), self.grid.columns);
     }
 
+    fn download_actions(&self) -> Vec<DownloadAction> {
+        let tasks = self.store.list_download_tasks();
+        let mut actions = Vec::new();
+        for task in &tasks {
+            if matches!(task.status, launcher_core::DownloadStatus::Completed) {
+                continue;
+            }
+            if task.is_read_only {
+                actions.push(DownloadAction::OpenSteam);
+            } else {
+                let is_paused = matches!(
+                    task.status,
+                    launcher_core::DownloadStatus::Paused
+                        | launcher_core::DownloadStatus::Failed(_)
+                );
+                actions.push(DownloadAction::Toggle {
+                    task_id: task.task_id.clone(),
+                    is_paused,
+                });
+                actions.push(DownloadAction::Cancel(task.task_id.clone()));
+            }
+        }
+        for task in &tasks {
+            if matches!(task.status, launcher_core::DownloadStatus::Completed) {
+                actions.push(DownloadAction::Launch(task.game_id.clone()));
+                actions.push(DownloadAction::Clear(task.task_id.clone()));
+            }
+        }
+        actions
+    }
+
+    fn activate_download_action(&mut self, action: DownloadAction, cx: &mut Context<Self>) {
+        match action {
+            DownloadAction::OpenSteam => {
+                let _ = launcher_stores::SteamAdapter::open_steam_uri(
+                    "steam://open/downloads",
+                );
+                self.push_toast("Opened Steam Downloads", false, cx);
+            }
+            DownloadAction::Toggle { task_id, is_paused } => {
+                if is_paused {
+                    self.resume_download(task_id, cx);
+                } else {
+                    self.pause_download(task_id, cx);
+                }
+            }
+            DownloadAction::Cancel(task_id) => self.cancel_download(task_id, cx),
+            DownloadAction::Launch(game_id) => self.launch_game(game_id, cx),
+            DownloadAction::Clear(task_id) => {
+                let _ = self.store.remove_download_task(&task_id);
+                cx.notify();
+            }
+        }
+    }
+
+    pub(crate) fn nav_focus_active(&self) -> bool {
+        self.input_mode == InputMode::Controller || self.keyboard_nav
+    }
+
+    pub(crate) fn settings_controller_focus(&self) -> Option<usize> {
+        if self.nav_focus_active() {
+            self.settings_draft.panel_focus
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn settings_cli_tool_kinds(&self) -> Vec<CliToolKind> {
+        self.settings_draft
+            .cli_tool_statuses
+            .as_ref()
+            .map(|statuses| statuses.iter().map(|status| status.kind).collect())
+            .unwrap_or_else(available_cli_tool_kinds)
+    }
+
+    pub fn settings_panel_item_count(&self) -> usize {
+        match self.settings_category {
+            SettingsCategory::AccountsSync => 8,
+            SettingsCategory::Appearance => {
+                AccentColor::ALL.len() + ThemeMode::ALL.len() + 2
+            }
+            SettingsCategory::StorageCli => 2 + self.settings_cli_tool_kinds().len() + 1,
+            SettingsCategory::Compatibility => {
+                if launcher_runner::linux_compatibility_supported() {
+                    5 + self.settings_draft.proton_releases.len()
+                } else {
+                    0
+                }
+            }
+            SettingsCategory::DisplayInput => 1 + UiScale::ALL.len() + 1 + 1,
+        }
+    }
+
+    pub fn activate_settings_panel_item(&mut self, idx: usize, cx: &mut Context<Self>) {
+        match self.settings_category {
+            SettingsCategory::AccountsSync => match idx {
+                0 => self.sync_all_libraries(cx),
+                1 => self.save_steam_settings_and_sync(cx),
+                2 => {
+                    if launcher_stores::gog::embedded_login_available() {
+                        self.start_embedded_gog_login(cx);
+                    } else {
+                        self.open_browser_auth_prompt(Storefront::Gog, cx);
+                    }
+                }
+                3 => self.sync_storefront(Storefront::Gog, cx),
+                4 => {
+                    let gog = launcher_stores::GogAdapter::new(self.store.clone());
+                    let _ = gog.sign_out();
+                    self.push_toast("Signed out of GOG", false, cx);
+                }
+                5 => {
+                    if launcher_stores::epic::embedded_login_available() {
+                        self.start_embedded_epic_login(cx);
+                    } else {
+                        self.open_browser_auth_prompt(Storefront::Epic, cx);
+                    }
+                }
+                6 => self.sync_storefront(Storefront::Epic, cx),
+                7 => self.sign_out_epic(cx),
+                _ => {}
+            },
+            SettingsCategory::Appearance => {
+                let accents = AccentColor::ALL.len();
+                let themes = ThemeMode::ALL.len();
+                if idx < accents {
+                    let color = AccentColor::ALL[idx];
+                    let _ = self.store.update_config(|c| c.display.accent_color = color);
+                } else if idx < accents + themes {
+                    let mode = ThemeMode::ALL[idx - accents];
+                    let _ = self.store.update_config(|c| c.display.theme = mode);
+                } else if idx == accents + themes {
+                    let _ = self.store.update_config(|c| {
+                        c.display.gamecard_badges = !c.display.gamecard_badges;
+                    });
+                } else {
+                    let _ = self.store.update_config(|c| {
+                        c.display.gamecard_title = !c.display.gamecard_title;
+                    });
+                }
+            }
+            SettingsCategory::StorageCli => {
+                let kinds = self.settings_cli_tool_kinds();
+                let tool_start = 2;
+                let tool_end = tool_start + kinds.len();
+                if idx == 0 {
+                    let _ = self.store.update_config(|c| {
+                        c.downloads.max_concurrent_downloads =
+                            (c.downloads.max_concurrent_downloads % 4) + 1;
+                    });
+                } else if idx == 1 {
+                    let gog_dir = self.settings_draft.gog_install_dir.clone();
+                    let epic_dir = self.settings_draft.epic_install_dir.clone();
+                    let _ = self.store.update_config(|c| {
+                        if !gog_dir.trim().is_empty() {
+                            c.gog.default_install_dir = gog_dir.into();
+                        }
+                        if !epic_dir.trim().is_empty() {
+                            c.epic.default_install_dir = epic_dir.into();
+                        }
+                    });
+                    self.push_toast("Saved storage paths", false, cx);
+                } else if idx >= tool_start && idx < tool_end {
+                    self.install_cli_tool(kinds[idx - tool_start], cx);
+                } else {
+                    self.clear_image_cache(cx);
+                }
+            }
+            SettingsCategory::Compatibility => {
+                if !launcher_runner::linux_compatibility_supported() {
+                    return;
+                }
+                match idx {
+                    0 => self.cycle_default_runner(cx),
+                    1 => {
+                        let _ = self.store.update_config(|c| {
+                            c.compatibility.default_gamemode =
+                                !c.compatibility.default_gamemode;
+                        });
+                    }
+                    2 => {
+                        let _ = self.store.update_config(|c| {
+                            c.compatibility.default_mangohud =
+                                !c.compatibility.default_mangohud;
+                        });
+                    }
+                    3 => {
+                        self.refresh_runners();
+                        self.push_toast("Rescanned Proton / Wine runners", false, cx);
+                    }
+                    4 => self.fetch_proton_ge(cx),
+                    _ => {
+                        if let Some(release) = self.settings_draft.proton_releases.get(idx - 5).cloned() {
+                            self.install_proton_ge(release, cx);
+                        }
+                    }
+                }
+            }
+            SettingsCategory::DisplayInput => {
+                let scales = UiScale::ALL.len();
+                if idx == 0 {
+                    let windows = cx.windows();
+                    if let Some(window) = windows.first().copied() {
+                        let _ = window.update(cx, |_, window, _| window.toggle_fullscreen());
+                    }
+                    let next = !self.store.config().display.fullscreen;
+                    let _ = self.store.update_config(|c| c.display.fullscreen = next);
+                } else if idx >= 1 && idx <= scales {
+                    let scale = UiScale::ALL[idx - 1];
+                    let _ = self.store.update_config(|c| c.display.ui_scale = scale);
+                } else if idx == scales + 1 {
+                    let _ = self.store.update_config(|c| {
+                        c.display.glyph_style = c.display.glyph_style.next();
+                    });
+                } else {
+                    let _ = self.store.update_config(|c| {
+                        c.display.auto_sync_on_startup = !c.display.auto_sync_on_startup;
+                    });
+                }
+            }
+        }
+        cx.notify();
+    }
+
     pub fn set_filter(&mut self, filter: LibraryFilter, cx: &mut Context<Self>) {
         self.query.filter = filter;
         self.library_filter_menu_open = false;
         self.grid.selected_index = 0;
         self.refresh_filtered_games();
         cx.notify();
+    }
+
+    fn activate_library_toolbar_item(
+        &mut self,
+        item: LibraryToolbarItem,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(filter) = item.filter() {
+            self.set_filter(filter, cx);
+            return;
+        }
+        match item {
+            LibraryToolbarItem::Dropdown => {
+                if self.library_filter_menu_open {
+                    self.library_filter_menu_open = false;
+                } else {
+                    self.library_filter_menu_open = true;
+                    self.library_filter_menu_focus = LIBRARY_DROPDOWN_FILTERS
+                        .iter()
+                        .position(|filter| *filter == self.query.filter)
+                        .unwrap_or(0);
+                }
+                cx.notify();
+            }
+            LibraryToolbarItem::Search => {
+                self.text_fields.focus(TextFieldId::LibrarySearch);
+                cx.notify();
+            }
+            LibraryToolbarItem::Sort => self.cycle_sort(cx),
+            LibraryToolbarItem::Sync => {
+                if !self.syncing {
+                    self.sync_all_libraries(cx);
+                }
+            }
+            _ => {}
+        }
     }
 
     pub fn cycle_sort(&mut self, cx: &mut Context<Self>) {
@@ -417,7 +692,10 @@ impl LauncherApp {
                     }
                 }
             }
-            if updated_any {
+            let auto_hidden = store
+                .apply_missing_artwork_autohide()
+                .unwrap_or(0);
+            if updated_any || auto_hidden > 0 {
                 let _ = weak.update(cx, |this, cx| {
                     this.refresh_filtered_games();
                     cx.notify();
@@ -1477,6 +1755,27 @@ impl LauncherApp {
             ActiveModal::None => {}
         }
 
+        if self.active_tab == AppTab::Library && action == NavAction::Back {
+            if self.library_filter_menu_open {
+                self.library_filter_menu_open = false;
+                cx.notify();
+                return;
+            }
+            if self.library_toolbar_focus.is_some() {
+                self.library_toolbar_focus = None;
+                cx.notify();
+                return;
+            }
+        }
+        if self.active_tab == AppTab::Settings
+            && action == NavAction::Back
+            && self.settings_draft.panel_focus.is_some()
+        {
+            self.settings_draft.panel_focus = None;
+            cx.notify();
+            return;
+        }
+
         // Top-level screen navigation
         if action == NavAction::Back
             && (self.active_tab != AppTab::Library || self.query.search.is_empty())
@@ -1489,73 +1788,198 @@ impl LauncherApp {
         match action {
             NavAction::PrevTab => {
                 self.active_tab = self.active_tab.prev();
+                self.settings_draft.panel_focus = None;
                 cx.notify();
             }
             NavAction::NextTab => {
                 self.active_tab = self.active_tab.next();
+                self.settings_draft.panel_focus = None;
                 cx.notify();
             }
             _ => match self.active_tab {
-                AppTab::Library => match action {
-                    NavAction::Up | NavAction::Down | NavAction::Left | NavAction::Right => {
-                        if let Some(next_idx) = self.grid.move_by(action) {
-                            let (row, _) = self.grid.row_col();
-                            self.library_scroll.scroll_to_item(row);
-                            let _ = next_idx;
+                AppTab::Library => {
+                    if self.library_filter_menu_open {
+                        match action {
+                            NavAction::Up => {
+                                self.library_filter_menu_focus =
+                                    self.library_filter_menu_focus.saturating_sub(1);
+                                cx.notify();
+                            }
+                            NavAction::Down => {
+                                self.library_filter_menu_focus = (self.library_filter_menu_focus
+                                    + 1)
+                                .min(LIBRARY_DROPDOWN_FILTERS.len() - 1);
+                                cx.notify();
+                            }
+                            NavAction::Confirm => {
+                                let filter =
+                                    LIBRARY_DROPDOWN_FILTERS[self.library_filter_menu_focus];
+                                self.set_filter(filter, cx);
+                            }
+                            NavAction::Back => {
+                                self.library_filter_menu_open = false;
+                                cx.notify();
+                            }
+                            _ => {}
                         }
-                        cx.notify();
+                        return;
                     }
-                    NavAction::Confirm => {
-                        if let Some(idx) = self.grid.selected()
-                            && let Some(game) = self.filtered_games.get(idx).cloned()
+
+                    if let Some(item) = self.library_toolbar_focus {
+                        match action {
+                            NavAction::Left => {
+                                self.library_toolbar_focus = Some(item.prev());
+                                cx.notify();
+                            }
+                            NavAction::Right => {
+                                self.library_toolbar_focus = Some(item.next());
+                                cx.notify();
+                            }
+                            NavAction::Down => {
+                                if !self.filtered_games.is_empty() {
+                                    self.text_fields.blur();
+                                    self.library_toolbar_focus = None;
+                                    cx.notify();
+                                }
+                            }
+                            NavAction::Confirm => {
+                                self.activate_library_toolbar_item(item, cx);
+                            }
+                            NavAction::Search => {
+                                self.library_toolbar_focus =
+                                    Some(LibraryToolbarItem::Search);
+                                self.text_fields.focus(TextFieldId::LibrarySearch);
+                                cx.notify();
+                            }
+                            NavAction::Back => {
+                                self.text_fields.blur();
+                                self.library_toolbar_focus = None;
+                                cx.notify();
+                            }
+                            _ => {}
+                        }
+                        return;
+                    }
+
+                    match action {
+                        NavAction::Up
+                            if self.nav_focus_active()
+                                && (self.grid.selected().is_none()
+                                    || self.grid.row_col().0 == 0) =>
                         {
-                            self.open_game_detail(game.id, cx);
-                        }
-                    }
-                    NavAction::ContextMenu => {
-                        if let Some(idx) = self.grid.selected()
-                            && let Some(game) = self.filtered_games.get(idx)
-                        {
-                            let id = game.id.clone();
-                            self.toggle_favorite_game(&id, cx);
-                        }
-                    }
-                    NavAction::Search => {
-                        self.text_fields.focus(TextFieldId::LibrarySearch);
-                        cx.notify();
-                    }
-                    NavAction::Back => {
-                        if !self.query.search.is_empty() {
-                            self.query.search.clear();
-                            self.refresh_filtered_games();
+                            let focus = if self.grid.selected().is_none() {
+                                LibraryToolbarItem::from_filter(self.query.filter)
+                            } else {
+                                let (_, col) = self.grid.row_col();
+                                let columns = self.grid.columns.min(self.grid.total_items).max(1);
+                                LibraryToolbarItem::from_column(col, columns)
+                            };
+                            self.library_toolbar_focus = Some(focus);
                             cx.notify();
                         }
+                        NavAction::Up
+                        | NavAction::Down
+                        | NavAction::Left
+                        | NavAction::Right => {
+                            if let Some(next_idx) = self.grid.move_by(action) {
+                                let (row, _) = self.grid.row_col();
+                                self.library_scroll.scroll_to_item(row);
+                                let _ = next_idx;
+                            }
+                            cx.notify();
+                        }
+                        NavAction::Confirm => {
+                            if let Some(idx) = self.grid.selected()
+                                && let Some(game) = self.filtered_games.get(idx).cloned()
+                            {
+                                self.open_game_detail(game.id, cx);
+                            }
+                        }
+                        NavAction::ContextMenu => {
+                            if let Some(idx) = self.grid.selected()
+                                && let Some(game) = self.filtered_games.get(idx)
+                            {
+                                let id = game.id.clone();
+                                self.toggle_favorite_game(&id, cx);
+                            }
+                        }
+                        NavAction::Search => {
+                            self.library_toolbar_focus =
+                                Some(LibraryToolbarItem::Search);
+                            self.text_fields.focus(TextFieldId::LibrarySearch);
+                            cx.notify();
+                        }
+                        NavAction::Back => {
+                            if !self.query.search.is_empty() {
+                                self.query.search.clear();
+                                self.refresh_filtered_games();
+                                cx.notify();
+                            }
+                        }
+                        _ => {}
                     }
-                    _ => {}
-                },
+                }
                 AppTab::Downloads => {
-                    let count = self
-                        .store
-                        .list_download_tasks()
-                        .into_iter()
-                        .filter(|t| !matches!(t.status, launcher_core::DownloadStatus::Completed))
-                        .count();
+                    let actions = self.download_actions();
+                    let count = actions.len();
                     match action {
-                        NavAction::Up => {
+                        NavAction::Up | NavAction::Left => {
                             self.downloads_focus_idx = self.downloads_focus_idx.saturating_sub(1);
                             cx.notify();
                         }
-                        NavAction::Down => {
+                        NavAction::Down | NavAction::Right => {
                             if count > 0 {
                                 self.downloads_focus_idx =
                                     (self.downloads_focus_idx + 1).min(count - 1);
                             }
                             cx.notify();
                         }
+                        NavAction::Confirm => {
+                            if let Some(selected) = actions.into_iter().nth(self.downloads_focus_idx)
+                            {
+                                self.activate_download_action(selected, cx);
+                                let remaining = self.download_actions().len();
+                                if remaining > 0 {
+                                    self.downloads_focus_idx =
+                                        self.downloads_focus_idx.min(remaining - 1);
+                                } else {
+                                    self.downloads_focus_idx = 0;
+                                }
+                                cx.notify();
+                            }
+                        }
                         _ => {}
                     }
                 }
                 AppTab::Settings => {
+                    let count = self.settings_panel_item_count();
+                    if let Some(idx) = self.settings_draft.panel_focus {
+                        match action {
+                            NavAction::Up => {
+                                self.settings_draft.panel_focus =
+                                    Some(idx.saturating_sub(1));
+                                cx.notify();
+                            }
+                            NavAction::Down | NavAction::Right => {
+                                if count > 0 {
+                                    self.settings_draft.panel_focus =
+                                        Some((idx + 1).min(count - 1));
+                                    cx.notify();
+                                }
+                            }
+                            NavAction::Left | NavAction::Back => {
+                                self.settings_draft.panel_focus = None;
+                                cx.notify();
+                            }
+                            NavAction::Confirm => {
+                                self.activate_settings_panel_item(idx, cx);
+                                cx.notify();
+                            }
+                            _ => {}
+                        }
+                        return;
+                    }
+
                     let categories = SettingsCategory::available();
                     if categories.is_empty() {
                         return;
@@ -1569,13 +1993,21 @@ impl LauncherApp {
                             let idx = current.saturating_sub(1);
                             self.settings_cat_focus = idx;
                             self.settings_category = categories[idx];
+                            self.settings_draft.panel_focus = None;
                             cx.notify();
                         }
                         NavAction::Down => {
                             let idx = (current + 1).min(categories.len() - 1);
                             self.settings_cat_focus = idx;
                             self.settings_category = categories[idx];
+                            self.settings_draft.panel_focus = None;
                             cx.notify();
+                        }
+                        NavAction::Right | NavAction::Confirm => {
+                            if self.nav_focus_active() && count > 0 {
+                                self.settings_draft.panel_focus = Some(0);
+                                cx.notify();
+                            }
                         }
                         _ => {}
                     }
@@ -1675,6 +2107,7 @@ impl LauncherApp {
         };
 
         if let Some(action) = mapped {
+            self.keyboard_nav = true;
             self.handle_nav_action(action, cx);
         }
     }
@@ -2174,8 +2607,11 @@ impl Render for LauncherApp {
             .track_focus(&self.focus_handle)
             .on_key_down(cx.listener(Self::on_key_down))
             .on_mouse_move(cx.listener(|this, _ev, _w, cx| {
-                if this.input_mode != InputMode::Pointer {
+                if this.input_mode != InputMode::Pointer || this.keyboard_nav {
                     this.input_mode = InputMode::Pointer;
+                    this.keyboard_nav = false;
+                    this.library_toolbar_focus = None;
+                    this.settings_draft.panel_focus = None;
                     cx.notify();
                 }
             }))

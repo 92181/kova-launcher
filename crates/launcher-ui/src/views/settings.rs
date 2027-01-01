@@ -6,7 +6,7 @@ use gpui::{
     AnyElement, Context, FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
     StatefulInteractiveElement, Styled, Window, div, px, svg,
 };
-use launcher_core::{AccentColor, AuthState, Storefront, ThemeMode};
+use launcher_core::{AccentColor, AuthState, Storefront, ThemeMode, UiScale};
 use launcher_input::InputMode;
 
 impl LauncherApp {
@@ -52,7 +52,7 @@ impl LauncherApp {
             let selected = *cat == active_category;
             let cat_copy = *cat;
             let show_focus =
-                self.input_mode == InputMode::Controller && self.settings_cat_focus == idx;
+                self.nav_focus_active() && self.settings_cat_focus == idx;
             let mut item = div()
                     .id(SharedString::from(format!("settings-cat-{}", cat.label())))
                     .flex()
@@ -94,8 +94,10 @@ impl LauncherApp {
                     })
                     .on_click(cx.listener(move |this, _ev, _w, cx| {
                         this.input_mode = InputMode::Pointer;
+                        this.keyboard_nav = false;
                         this.settings_category = cat_copy;
                         this.settings_cat_focus = idx;
+                        this.settings_draft.panel_focus = None;
                         if cat_copy == SettingsCategory::StorageCli {
                             this.refresh_cli_tool_statuses(cx);
                         }
@@ -183,30 +185,32 @@ impl LauncherApp {
         } else {
             screen.flex_row()
         };
+        let mut right_panel = div()
+            .id("settings-right-scroll")
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h(px(0.0))
+            .overflow_y_scroll()
+            .p(if compact { theme.s(16.0) } else { theme.s(24.0) })
+            .rounded(theme.s(18.0))
+            .bg(theme.bg_surface)
+            .border(px(1.6))
+            .border_color(theme.border_subtle)
+            .gap(theme.s(20.0));
+
+        right_panel = right_panel
+            .child(settings_header(
+                active_category.icon_path(),
+                cat_title,
+                cat_subtitle,
+                theme,
+            ))
+            .child(panel);
+
         screen
             .child(sidebar)
-            .child(
-                div()
-                    .id("settings-right-scroll")
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_h(px(0.0))
-                    .overflow_y_scroll()
-                    .p(if compact { theme.s(16.0) } else { theme.s(24.0) })
-                    .rounded(theme.s(18.0))
-                    .bg(theme.bg_surface)
-                    .border(px(1.6))
-                    .border_color(theme.border_subtle)
-                    .gap(theme.s(20.0))
-                    .child(settings_header(
-                        active_category.icon_path(),
-                        cat_title,
-                        cat_subtitle,
-                        theme,
-                    ))
-                    .child(panel),
-            )
+            .child(right_panel)
             .into_any_element()
     }
 
@@ -216,6 +220,7 @@ impl LauncherApp {
         let epic_acc = self.store.get_account(Storefront::Epic);
         let gog_embedded = launcher_stores::gog::embedded_login_available();
         let epic_embedded = launcher_stores::epic::embedded_login_available();
+        let focus = self.settings_controller_focus();
 
         div()
             .flex()
@@ -235,6 +240,7 @@ impl LauncherApp {
                             .child("LIBRARY SYNC"),
                     )
                     .child(action_btn(
+                        focus == Some(0),
                         "sync-all-btn",
                         if self.syncing {
                             "Syncing..."
@@ -275,6 +281,7 @@ impl LauncherApp {
                             .flex_row()
                             .gap(theme.s(10.0))
                             .child(action_btn(
+                                focus == Some(1),
                                 "save-steam-btn",
                                 "Sync Steam",
                                 theme.accent_blue,
@@ -294,6 +301,7 @@ impl LauncherApp {
                             .flex_row()
                             .gap(theme.s(10.0))
                             .child(action_btn(
+                                focus == Some(2),
                                 "gog-login-btn",
                                 if gog_embedded {
                                     "Sign In"
@@ -311,6 +319,7 @@ impl LauncherApp {
                                 theme,
                             ))
                             .child(action_btn(
+                                focus == Some(3),
                                 "gog-sync-btn",
                                 "Sync GOG",
                                 theme.bg_card,
@@ -320,6 +329,7 @@ impl LauncherApp {
                                 theme,
                             ))
                             .child(action_btn(
+                                focus == Some(4),
                                 "gog-logout-btn",
                                 "Sign Out",
                                 theme.bg_card,
@@ -341,6 +351,7 @@ impl LauncherApp {
                             .flex_row()
                             .gap(theme.s(10.0))
                             .child(action_btn(
+                                focus == Some(5),
                                 "epic-login-btn",
                                 if epic_embedded {
                                     "Sign In"
@@ -358,6 +369,7 @@ impl LauncherApp {
                                 theme,
                             ))
                             .child(action_btn(
+                                focus == Some(6),
                                 "epic-sync-btn",
                                 "Sync Epic",
                                 theme.bg_card,
@@ -367,6 +379,7 @@ impl LauncherApp {
                                 theme,
                             ))
                             .child(action_btn(
+                                focus == Some(7),
                                 "epic-logout-btn",
                                 "Sign Out",
                                 theme.bg_card,
@@ -382,6 +395,7 @@ impl LauncherApp {
 
     fn render_settings_storage(&self, cx: &mut Context<Self>, theme: &Theme) -> AnyElement {
         let cfg = self.store.config();
+        let focus = self.settings_controller_focus();
 
         let mut cli_card = section_card(
             "icon-sliders.svg",
@@ -391,8 +405,10 @@ impl LauncherApp {
         );
         match &self.settings_draft.cli_tool_statuses {
             Some(statuses) => {
-                for status in statuses.iter().cloned() {
-                    cli_card = cli_card.child(self.render_cli_tool_row(status, cx, theme));
+                for (tool_idx, status) in statuses.iter().cloned().enumerate() {
+                    let focused = focus == Some(2 + tool_idx);
+                    cli_card =
+                        cli_card.child(self.render_cli_tool_row(status, focused, cx, theme));
                 }
             }
             None => {
@@ -475,6 +491,7 @@ impl LauncherApp {
                                     .flex_row()
                                     .gap(theme.s(8.0))
                                     .child(action_btn(
+                                        focus == Some(0),
                                         "conc-cycle-btn",
                                         "Cycle (1-4)",
                                         theme.bg_card,
@@ -488,6 +505,7 @@ impl LauncherApp {
                                         theme,
                                     ))
                                     .child(action_btn(
+                                        focus == Some(1),
                                         "save-paths-btn",
                                         "Save Paths",
                                         theme.accent_blue,
@@ -524,6 +542,7 @@ impl LauncherApp {
                             .flex_row()
                             .items_center()
                             .child(action_btn(
+                                focus == Some(2 + self.settings_cli_tool_kinds().len()),
                                 "clear-image-cache-btn",
                                 "Clear Image Cache",
                                 theme.accent_red,
@@ -540,6 +559,7 @@ impl LauncherApp {
     fn render_cli_tool_row(
         &self,
         status: launcher_stores::CliToolStatus,
+        focused: bool,
         cx: &mut Context<Self>,
         theme: &Theme,
     ) -> AnyElement {
@@ -590,6 +610,7 @@ impl LauncherApp {
                     ),
             )
             .child(action_btn(
+                focused,
                 &format!("install-tool-{:?}", kind),
                 if is_installing {
                     "Installing..."
@@ -607,6 +628,7 @@ impl LauncherApp {
 
     fn render_settings_compatibility(&self, cx: &mut Context<Self>, theme: &Theme) -> AnyElement {
         let cfg = self.store.config();
+        let focus = self.settings_controller_focus();
         let runners = &self.settings_draft.discovered_runners;
         let default_label = cfg
             .compatibility
@@ -646,8 +668,9 @@ impl LauncherApp {
 
         let runners_dir = self.store.paths().runners_dir.clone();
         let mut releases_list = div().flex().flex_col().gap(theme.s(8.0));
-        for rel in &self.settings_draft.proton_releases {
+        for (rel_idx, rel) in self.settings_draft.proton_releases.iter().enumerate() {
             let rel_clone = rel.clone();
+            let release_focused = focus == Some(5 + rel_idx);
             let is_installed = runners_dir.join(&rel.tag_name).join("proton").exists();
             let installing = self
                 .settings_draft
@@ -663,7 +686,11 @@ impl LauncherApp {
                 .rounded(theme.s(12.0))
                 .bg(theme.bg_card)
                 .border(px(1.6))
-                .border_color(theme.border_subtle)
+                .border_color(if release_focused {
+                    theme.border_focus
+                } else {
+                    theme.border_subtle
+                })
                 .child(
                     div()
                         .flex()
@@ -716,6 +743,7 @@ impl LauncherApp {
                                 .into_any_element()
                         } else {
                             action_btn(
+                                release_focused,
                                 &format!("install-ge-{}", rel.tag_name),
                                 "Download & Install",
                                 theme.accent_blue,
@@ -794,6 +822,7 @@ impl LauncherApp {
                             .flex_wrap()
                             .gap(theme.s(10.0))
                             .child(action_btn(
+                                focus == Some(0),
                                 "cycle-default-runner",
                                 &format!("Default Runner: {default_label}"),
                                 theme.bg_card,
@@ -803,6 +832,7 @@ impl LauncherApp {
                                 theme,
                             ))
                             .child(action_btn(
+                                focus == Some(1),
                                 "toggle-default-gamemode",
                                 if cfg.compatibility.default_gamemode {
                                     "GameMode: On"
@@ -820,6 +850,7 @@ impl LauncherApp {
                                 theme,
                             ))
                             .child(action_btn(
+                                focus == Some(2),
                                 "toggle-default-mangohud",
                                 if cfg.compatibility.default_mangohud {
                                     "MangoHud: On"
@@ -837,6 +868,7 @@ impl LauncherApp {
                                 theme,
                             ))
                             .child(action_btn(
+                                focus == Some(3),
                                 "rescan-runners",
                                 "Rescan Runners",
                                 theme.accent_blue,
@@ -870,6 +902,7 @@ impl LauncherApp {
                             .flex_row()
                             .items_center()
                             .child(action_btn(
+                                focus == Some(4),
                                 "fetch-proton-ge",
                                 if self.settings_draft.proton_loading {
                                     "Loading Releases..."
@@ -890,11 +923,15 @@ impl LauncherApp {
 
     fn render_settings_appearance(&self, cx: &mut Context<Self>, theme: &Theme) -> AnyElement {
         let cfg = self.store.config();
+        let focus = self.settings_controller_focus();
+        let accent_count = AccentColor::ALL.len();
+        let theme_count = ThemeMode::ALL.len();
         let mut swatches = div().flex().flex_row().flex_wrap().gap(theme.s(10.0));
 
-        for color in AccentColor::ALL {
+        for (idx, color) in AccentColor::ALL.into_iter().enumerate() {
             let selected = color == cfg.display.accent_color;
             let rgb = accent_rgb(color);
+            let accent_focused = focus == Some(idx);
             swatches = swatches.child(
                 div()
                     .id(SharedString::from(format!("accent-{}", color.label())))
@@ -911,7 +948,9 @@ impl LauncherApp {
                         theme.bg_button
                     })
                     .border(px(1.6))
-                    .border_color(if selected {
+                    .border_color(if accent_focused {
+                        theme.border_focus
+                    } else if selected {
                         rgb
                     } else {
                         theme.border_subtle
@@ -946,9 +985,10 @@ impl LauncherApp {
 
         let mut themes = div().flex().flex_row().flex_wrap().gap(theme.s(10.0));
 
-        for mode in ThemeMode::ALL {
+        for (idx, mode) in ThemeMode::ALL.into_iter().enumerate() {
             let selected = mode == cfg.display.theme;
             let preview = Theme::new(cfg.display.ui_scale, cfg.display.accent_color, mode);
+            let theme_focused = focus == Some(accent_count + idx);
             themes = themes.child(
                 div()
                     .id(SharedString::from(format!("theme-{}", mode.label())))
@@ -965,7 +1005,9 @@ impl LauncherApp {
                         theme.bg_button
                     })
                     .border(px(1.6))
-                    .border_color(if selected {
+                    .border_color(if theme_focused {
+                        theme.border_focus
+                    } else if selected {
                         theme.accent_blue
                     } else {
                         theme.border_subtle
@@ -1059,6 +1101,7 @@ impl LauncherApp {
                     "Gamecard Badges",
                     "Show storefront icons and favorite stars on game cards",
                     action_btn(
+                        focus == Some(accent_count + theme_count),
                         "gamecard-badges-btn",
                         if cfg.display.gamecard_badges {
                             "Enabled"
@@ -1085,6 +1128,7 @@ impl LauncherApp {
                     "Gamecard Title",
                     "Show the game title on game cards",
                     action_btn(
+                        focus == Some(accent_count + theme_count + 1),
                         "gamecard-title-btn",
                         if cfg.display.gamecard_title {
                             "Enabled"
@@ -1112,6 +1156,8 @@ impl LauncherApp {
 
     fn render_settings_display(&self, cx: &mut Context<Self>, theme: &Theme) -> AnyElement {
         let cfg = self.store.config();
+        let focus = self.settings_controller_focus();
+        let scales = UiScale::ALL.len();
 
         div()
             .flex()
@@ -1129,6 +1175,7 @@ impl LauncherApp {
                     "Display Mode",
                     "Fullscreen or windowed (F11 / Alt+Enter)",
                     action_btn(
+                        focus == Some(0),
                         "toggle-fullscreen-btn",
                         if cfg.display.fullscreen {
                             "Fullscreen"
@@ -1154,8 +1201,9 @@ impl LauncherApp {
                     "Change the size of interface elements",
                     {
                         let mut options = div().flex().flex_row().items_center().gap(theme.s(6.0));
-                        for scale in launcher_core::UiScale::ALL {
+                        for (idx, scale) in UiScale::ALL.into_iter().enumerate() {
                             let selected = scale == cfg.display.ui_scale;
+                            let scale_focused = focus == Some(1 + idx);
                             options = options.child(
                                 div()
                                     .id(SharedString::from(format!("ui-scale-{}", scale.label())))
@@ -1168,7 +1216,9 @@ impl LauncherApp {
                                         theme.bg_button
                                     })
                                     .border(px(1.6))
-                                    .border_color(if selected {
+                                    .border_color(if scale_focused {
+                                        theme.border_focus
+                                    } else if selected {
                                         theme.accent_blue
                                     } else {
                                         theme.border_subtle
@@ -1208,6 +1258,7 @@ impl LauncherApp {
                     "Controller Glyph Style",
                     "Button labels shown in control hints",
                     action_btn(
+                        focus == Some(scales + 1),
                         "cycle-glyph-style",
                         cfg.display.glyph_style.label(),
                         theme.bg_card,
@@ -1226,6 +1277,7 @@ impl LauncherApp {
                     "Auto-sync Libraries",
                     "Refresh storefront libraries when the launcher starts",
                     action_btn(
+                        focus == Some(scales + 2),
                         "toggle-auto-sync",
                         if cfg.display.auto_sync_on_startup {
                             "Enabled"
@@ -1432,6 +1484,7 @@ fn auth_badge(state: &AuthState, username: Option<&str>) -> String {
 }
 
 fn action_btn(
+    focused: bool,
     id: &str,
     label: &str,
     bg: gpui::Rgba,
@@ -1461,7 +1514,11 @@ fn action_btn(
         .rounded(px(9999.0))
         .bg(base_bg)
         .border(px(1.6))
-        .border_color(theme.border_subtle)
+        .border_color(if focused {
+            theme.border_focus
+        } else {
+            theme.border_subtle
+        })
         .cursor_pointer()
         .text_size(theme.s(13.0))
         .font_weight(FontWeight::SEMIBOLD)

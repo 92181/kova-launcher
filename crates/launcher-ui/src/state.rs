@@ -1,4 +1,4 @@
-use launcher_core::{GameId, Storefront};
+use launcher_core::{GameId, LibraryFilter, Storefront};
 use launcher_runner::{PowerAction, ProtonGeRelease, RunnerInfo};
 use launcher_stores::CliToolStatus;
 use std::time::Instant;
@@ -137,6 +137,82 @@ impl ShutdownOption {
     }
 }
 
+pub const LIBRARY_DROPDOWN_FILTERS: [LibraryFilter; 4] = [
+    LibraryFilter::Hidden,
+    LibraryFilter::Steam,
+    LibraryFilter::Gog,
+    LibraryFilter::Epic,
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LibraryToolbarItem {
+    FilterAll,
+    FilterInstalled,
+    FilterFavorites,
+    Dropdown,
+    Search,
+    Sort,
+    Sync,
+}
+
+impl LibraryToolbarItem {
+    pub const ALL: [LibraryToolbarItem; 7] = [
+        LibraryToolbarItem::FilterAll,
+        LibraryToolbarItem::FilterInstalled,
+        LibraryToolbarItem::FilterFavorites,
+        LibraryToolbarItem::Dropdown,
+        LibraryToolbarItem::Search,
+        LibraryToolbarItem::Sort,
+        LibraryToolbarItem::Sync,
+    ];
+
+    pub fn from_filter(filter: LibraryFilter) -> Self {
+        match filter {
+            LibraryFilter::All => LibraryToolbarItem::FilterAll,
+            LibraryFilter::Installed => LibraryToolbarItem::FilterInstalled,
+            LibraryFilter::Favorites => LibraryToolbarItem::FilterFavorites,
+            LibraryFilter::Steam
+            | LibraryFilter::Gog
+            | LibraryFilter::Epic
+            | LibraryFilter::Hidden => LibraryToolbarItem::Dropdown,
+        }
+    }
+
+    pub fn from_column(col: usize, columns: usize) -> Self {
+        let slots = columns.max(1);
+        let col = col.min(slots - 1);
+        if col < (slots + 1) / 2 {
+            LibraryToolbarItem::FilterAll
+        } else {
+            LibraryToolbarItem::Search
+        }
+    }
+
+    pub fn filter(self) -> Option<LibraryFilter> {
+        match self {
+            LibraryToolbarItem::FilterAll => Some(LibraryFilter::All),
+            LibraryToolbarItem::FilterInstalled => Some(LibraryFilter::Installed),
+            LibraryToolbarItem::FilterFavorites => Some(LibraryFilter::Favorites),
+            _ => None,
+        }
+    }
+
+    fn index(self) -> usize {
+        Self::ALL
+            .iter()
+            .position(|item| *item == self)
+            .unwrap_or(0)
+    }
+
+    pub fn prev(self) -> Self {
+        Self::ALL[self.index().saturating_sub(1)]
+    }
+
+    pub fn next(self) -> Self {
+        Self::ALL[(self.index() + 1).min(Self::ALL.len() - 1)]
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum ActiveModal {
     #[default]
@@ -176,6 +252,7 @@ pub struct ProtonInstallProgress {
 
 #[derive(Debug, Clone, Default)]
 pub struct SettingsDraft {
+    pub panel_focus: Option<usize>,
     pub steam_path: String,
     pub gog_install_dir: String,
     pub epic_install_dir: String,

@@ -142,6 +142,7 @@ impl LibraryStore {
                     };
                     item.is_favorite = existing.is_favorite;
                     item.is_hidden = existing.is_hidden;
+                    item.auto_hide_checked = existing.auto_hide_checked;
                     let cover_url_changed = matches!(
                         (&existing.cover_url, &item.cover_url),
                         (Some(old), Some(new)) if old != new
@@ -240,6 +241,38 @@ impl LibraryStore {
         let state = updated.is_favorite;
         self.upsert_game(updated)?;
         Ok(Some(state))
+    }
+
+    pub fn apply_missing_artwork_autohide(&self) -> Result<usize> {
+        let mut updated = Vec::new();
+        let mut hidden_count = 0usize;
+        {
+            let idx = self.index.read().expect("index lock poisoned");
+            for game in idx.all_games() {
+                if game.auto_hide_checked {
+                    continue;
+                }
+                let mut game = game.clone();
+                game.auto_hide_checked = true;
+                let has_cover = game
+                    .cover_local_path
+                    .as_ref()
+                    .is_some_and(|path| path.exists());
+                if !game.is_hidden && !has_cover {
+                    game.is_hidden = true;
+                    hidden_count += 1;
+                }
+                updated.push(game);
+            }
+        }
+        if !updated.is_empty() {
+            self.db.upsert_games_batch(&updated)?;
+            let mut idx = self.index.write().expect("index lock poisoned");
+            for game in updated {
+                idx.upsert_game(game);
+            }
+        }
+        Ok(hidden_count)
     }
 
     pub fn toggle_hidden(&self, id: &GameId) -> Result<Option<bool>> {

@@ -115,7 +115,7 @@ impl LauncherApp {
         };
 
         let focus_idx = self.modal_focus_idx;
-        let show_focus = self.input_mode == InputMode::Controller;
+        let show_focus = self.nav_focus_active();
 
         let gid_cta = game.id.clone();
         let gid_fav = game.id.clone();

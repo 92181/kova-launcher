@@ -177,6 +177,8 @@ pub struct GameRecord {
     #[serde(default)]
     pub is_hidden: bool,
     #[serde(default)]
+    pub auto_hide_checked: bool,
+    #[serde(default)]
     pub cover_url: Option<String>,
     #[serde(default)]
     pub hero_url: Option<String>,
@@ -212,6 +214,7 @@ impl GameRecord {
             last_played_at: None,
             is_favorite: false,
             is_hidden: false,
+            auto_hide_checked: false,
             cover_url: None,
             hero_url: None,
             cover_local_path: None,

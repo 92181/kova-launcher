@@ -212,6 +212,42 @@ fn library_store_preserves_user_metadata_on_sync() {
 }
 
 #[test]
+fn auto_hide_missing_artwork_runs_once_per_game() {
+    let dir = temp_dir("autohide");
+    let paths = LauncherPaths::from_roots(dir.join("cfg"), dir.join("data")).unwrap();
+    let store = LibraryStore::open_with_paths(paths).unwrap();
+
+    let missing = GameRecord::new(Storefront::Steam, "1", "No Cover");
+    let mut covered = GameRecord::new(Storefront::Steam, "2", "Has Cover");
+    let cover_path = dir.join("cover.png");
+    std::fs::write(&cover_path, b"cover").unwrap();
+    covered.cover_local_path = Some(cover_path);
+
+    store.upsert_game(missing.clone()).unwrap();
+    store.upsert_game(covered.clone()).unwrap();
+
+    assert_eq!(store.apply_missing_artwork_autohide().unwrap(), 1);
+    let hidden = store.get_game(&missing.id).unwrap();
+    assert!(hidden.is_hidden);
+    assert!(hidden.auto_hide_checked);
+    let visible = store.get_game(&covered.id).unwrap();
+    assert!(!visible.is_hidden);
+    assert!(visible.auto_hide_checked);
+
+    store.toggle_hidden(&missing.id).unwrap();
+    assert!(!store.get_game(&missing.id).unwrap().is_hidden);
+
+    let synced = GameRecord::new(Storefront::Steam, "1", "No Cover");
+    store
+        .merge_synced_games(Storefront::Steam, vec![synced], false)
+        .unwrap();
+    assert_eq!(store.apply_missing_artwork_autohide().unwrap(), 0);
+    assert!(!store.get_game(&missing.id).unwrap().is_hidden);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn config_roundtrip_toml() {
     let dir = temp_dir("cfg_roundtrip");
     let path = dir.join("config.toml");

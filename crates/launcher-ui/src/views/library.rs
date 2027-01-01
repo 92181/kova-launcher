@@ -1,5 +1,5 @@
 use crate::app::LauncherApp;
-use crate::state::ActiveModal;
+use crate::state::{ActiveModal, LIBRARY_DROPDOWN_FILTERS, LibraryToolbarItem};
 use crate::text_input::TextFieldId;
 use crate::theme::Theme;
 use gpui::prelude::FluentBuilder as _;
@@ -59,6 +59,12 @@ impl LauncherApp {
     fn render_filter_bar(&self, cx: &mut Context<Self>, theme: &Theme, compact: bool) -> AnyElement {
         let active_filter = self.query.filter;
         let search_focused = self.text_fields.is_active(TextFieldId::LibrarySearch);
+        let nav_focus = self.nav_focus_active();
+        let toolbar_focus = if nav_focus {
+            self.library_toolbar_focus
+        } else {
+            None
+        };
 
         let mut tabs_row = div()
             .flex()
@@ -72,6 +78,7 @@ impl LauncherApp {
             LibraryFilter::Favorites,
         ] {
             let selected = filter == active_filter;
+            let focused = toolbar_focus == Some(LibraryToolbarItem::from_filter(filter));
             tabs_row = tabs_row.child(
                 div()
                     .id(SharedString::from(format!("filter-{}", filter.label())))
@@ -80,7 +87,9 @@ impl LauncherApp {
                     .py(theme.s(7.0))
                     .rounded(px(9999.0))
                     .border(px(1.6))
-                    .border_color(if selected {
+                    .border_color(if focused {
+                        theme.border_focus
+                    } else if selected {
                         theme.accent_blue
                     } else {
                         theme.border_subtle
@@ -102,6 +111,8 @@ impl LauncherApp {
                     .on_click(
                         cx.listener(move |this, _ev, _w, cx| {
                             this.input_mode = InputMode::Pointer;
+                            this.keyboard_nav = false;
+                            this.library_toolbar_focus = None;
                             this.set_filter(filter, cx);
                         })
                     )
@@ -109,12 +120,7 @@ impl LauncherApp {
             );
         }
 
-        let dropdown_filters = [
-            LibraryFilter::Hidden,
-            LibraryFilter::Steam,
-            LibraryFilter::Gog,
-            LibraryFilter::Epic,
-        ];
+        let dropdown_filters = LIBRARY_DROPDOWN_FILTERS;
         let dropdown_selected = dropdown_filters
             .into_iter()
             .find(|f| *f == active_filter);
@@ -122,6 +128,7 @@ impl LauncherApp {
             .map(|f| f.label())
             .unwrap_or("Store / Status");
         let dropdown_active = dropdown_selected.is_some() || self.library_filter_menu_open;
+        let dropdown_focused = toolbar_focus == Some(LibraryToolbarItem::Dropdown);
 
         let mut dropdown = div()
             .relative()
@@ -138,7 +145,9 @@ impl LauncherApp {
                     .py(theme.s(7.0))
                     .rounded(px(9999.0))
                     .border(px(1.6))
-                    .border_color(if dropdown_active {
+                    .border_color(if dropdown_focused {
+                        theme.border_focus
+                    } else if dropdown_selected.is_some() {
                         theme.accent_blue
                     } else {
                         theme.border_subtle
@@ -163,7 +172,16 @@ impl LauncherApp {
                     .hover(|s| s.bg(theme.bg_button_hover))
                     .on_click(cx.listener(|this, _ev, _w, cx| {
                         this.input_mode = InputMode::Pointer;
-                        this.library_filter_menu_open = !this.library_filter_menu_open;
+                            this.keyboard_nav = false;
+                        this.library_toolbar_focus = None;
+                        let opening = !this.library_filter_menu_open;
+                        this.library_filter_menu_open = opening;
+                        if opening {
+                            this.library_filter_menu_focus = LIBRARY_DROPDOWN_FILTERS
+                                .iter()
+                                .position(|filter| *filter == this.query.filter)
+                                .unwrap_or(0);
+                        }
                         cx.notify();
                     }))
                     .child(dropdown_label)
@@ -196,8 +214,10 @@ impl LauncherApp {
                 .border(px(1.6))
                 .border_color(theme.border_subtle)
                 .occlude();
-            for filter in dropdown_filters {
+            for (menu_idx, filter) in dropdown_filters.into_iter().enumerate() {
                 let selected = filter == active_filter;
+                let menu_focused =
+                    nav_focus && self.library_filter_menu_focus == menu_idx;
                 menu = menu.child(
                     div()
                         .id(SharedString::from(format!(
@@ -207,6 +227,12 @@ impl LauncherApp {
                         .px(theme.s(12.0))
                         .py(theme.s(8.0))
                         .rounded(theme.s(8.0))
+                        .border(px(1.6))
+                        .border_color(if menu_focused {
+                            theme.border_focus
+                        } else {
+                            gpui::rgba(0x00000000)
+                        })
                         .cursor_pointer()
                         .bg(if selected {
                             theme.accent_blue
@@ -227,6 +253,8 @@ impl LauncherApp {
                         .hover(|s| s.bg(theme.bg_button_hover))
                         .on_click(cx.listener(move |this, _ev, _w, cx| {
                             this.input_mode = InputMode::Pointer;
+                            this.keyboard_nav = false;
+                            this.library_toolbar_focus = None;
                             this.set_filter(filter, cx);
                         }))
                         .child(filter.label()),
@@ -308,6 +336,7 @@ impl LauncherApp {
                 .into_any_element()
         };
 
+        let search_toolbar_focused = toolbar_focus == Some(LibraryToolbarItem::Search);
         let search_box = div()
             .id("library-search-box")
             .when(compact, |el| el.w_full())
@@ -317,17 +346,26 @@ impl LauncherApp {
             .rounded(px(9999.0))
             .bg(theme.bg_button)
             .border(px(1.6))
-            .border_color(if search_focused { theme.border_focus } else { theme.border_subtle })
+            .border_color(if nav_focus
+                && (search_focused || search_toolbar_focused)
+            {
+                theme.border_focus
+            } else {
+                theme.border_subtle
+            })
             .cursor_pointer()
             .on_click(
                 cx.listener(|this, _ev, _w, cx| {
                     this.input_mode = InputMode::Pointer;
+                            this.keyboard_nav = false;
+                    this.library_toolbar_focus = None;
                     this.text_fields.focus(TextFieldId::LibrarySearch);
                     cx.notify();
                 })
             )
             .child(search_content);
 
+        let sort_focused = toolbar_focus == Some(LibraryToolbarItem::Sort);
         let sort_btn = div()
             .id("library-sort-btn")
             .when(compact, |el| el.flex().flex_row().flex_1().items_center().justify_center())
@@ -336,12 +374,18 @@ impl LauncherApp {
             .rounded(px(9999.0))
             .bg(theme.bg_button)
             .border(px(1.6))
-            .border_color(theme.border_subtle)
+            .border_color(if sort_focused {
+                theme.border_focus
+            } else {
+                theme.border_subtle
+            })
             .cursor_pointer()
             .hover(|s| s.bg(theme.bg_button_hover))
             .on_click(
                 cx.listener(|this, _ev, _w, cx| {
                     this.input_mode = InputMode::Pointer;
+                            this.keyboard_nav = false;
+                    this.library_toolbar_focus = None;
                     this.cycle_sort(cx);
                 })
             )
@@ -366,6 +410,7 @@ impl LauncherApp {
                     )
             );
 
+        let sync_focused = toolbar_focus == Some(LibraryToolbarItem::Sync);
         let sync_btn = div()
             .id("library-sync-btn")
             .when(compact, |el| el.flex().flex_row().flex_1().items_center().justify_center())
@@ -374,12 +419,18 @@ impl LauncherApp {
             .rounded(px(9999.0))
             .bg(theme.bg_button)
             .border(px(1.6))
-            .border_color(theme.border_subtle)
+            .border_color(if sync_focused {
+                theme.border_focus
+            } else {
+                theme.border_subtle
+            })
             .cursor_pointer()
             .hover(|s| s.bg(theme.bg_button_hover))
             .on_click(
                 cx.listener(|this, _ev, _w, cx| {
                     this.input_mode = InputMode::Pointer;
+                            this.keyboard_nav = false;
+                    this.library_toolbar_focus = None;
                     this.sync_all_libraries(cx);
                 })
             )
@@ -694,6 +745,7 @@ impl LauncherApp {
             .on_click(
                 cx.listener(move |this, _ev, _w, cx| {
                     this.input_mode = InputMode::Pointer;
+                            this.keyboard_nav = false;
                     this.grid.selected_index = idx;
                     this.open_game_detail(game_id.clone(), cx);
                 })
