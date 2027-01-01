@@ -76,6 +76,7 @@ impl LauncherApp {
         let gamepad_rx = gamepad.subscribe();
 
         let cfg = store.config();
+        let onboarding_completed = cfg.onboarding_completed;
         let steam_root = SteamAdapter::new(store.clone()).locate_steam_root();
 
         let settings_draft = SettingsDraft {
@@ -122,7 +123,11 @@ impl LauncherApp {
             downloads_focus_idx: 0,
             settings_category: SettingsCategory::AccountsSync,
             settings_cat_focus: 0,
-            modal: ActiveModal::None,
+            modal: if onboarding_completed {
+                ActiveModal::None
+            } else {
+                ActiveModal::Onboarding
+            },
             modal_focus_idx: 0,
             text_fields: TextFieldState::default(),
             per_game_draft: PerGameDraft::default(),
@@ -1006,11 +1011,7 @@ impl LauncherApp {
         cx.spawn(async move |weak, cx| {
             let statuses = rt
                 .spawn_blocking(move || {
-                    let mut kinds = vec![CliToolKind::Gogdl, CliToolKind::Legendary];
-                    if launcher_runner::linux_compatibility_supported() {
-                        kinds.push(CliToolKind::UmuRun);
-                    }
-                    kinds
+                    available_cli_tool_kinds()
                         .into_iter()
                         .map(|kind| detect_tool(kind, &paths, &cfg))
                         .collect::<Vec<_>>()
@@ -1021,6 +1022,76 @@ impl LauncherApp {
                 this.settings_draft.cli_tools_loading = false;
                 if let Ok(list) = statuses {
                     this.settings_draft.cli_tool_statuses = Some(list);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn finish_onboarding(&mut self, message: Option<&str>, cx: &mut Context<Self>) {
+        let _ = self
+            .store
+            .update_config(|c| c.onboarding_completed = true);
+        self.modal = ActiveModal::None;
+        if let Some(message) = message {
+            self.push_toast(message, false, cx);
+        }
+        cx.notify();
+    }
+
+    pub fn install_missing_dependencies(&mut self, cx: &mut Context<Self>) {
+        if self.settings_draft.installing_tool.is_some() {
+            return;
+        }
+        self.settings_draft.installing_tool = Some("Dependencies".to_string());
+        cx.notify();
+
+        let paths = self.store.paths().clone();
+        let cfg = self.store.config();
+        let rt = self.runtime.clone();
+        cx.spawn(async move |weak, cx| {
+            let res = rt
+                .spawn(async move {
+                    let mut installed = Vec::new();
+                    let mut failures = Vec::new();
+                    for kind in available_cli_tool_kinds() {
+                        if detect_tool(kind, &paths, &cfg).path.is_some() {
+                            continue;
+                        }
+                        match install_tool_from_github(kind, &paths).await {
+                            Ok(_) => installed.push(kind.display_name().to_string()),
+                            Err(err) => {
+                                failures.push(format!("{}: {err}", kind.display_name()))
+                            }
+                        }
+                    }
+                    (installed, failures)
+                })
+                .await;
+
+            let _ = weak.update(cx, |this, cx| {
+                this.settings_draft.installing_tool = None;
+                this.refresh_cli_tool_statuses(cx);
+                match res {
+                    Ok((installed, failures)) if failures.is_empty() => {
+                        let message = if installed.is_empty() {
+                            "All dependencies are already installed".to_string()
+                        } else {
+                            format!("Installed dependencies: {}", installed.join(", "))
+                        };
+                        this.finish_onboarding(Some(&message), cx);
+                    }
+                    Ok((_, failures)) => {
+                        this.push_toast(
+                            format!("Dependency install failed: {}", failures.join("; ")),
+                            true,
+                            cx,
+                        );
+                    }
+                    Err(err) => {
+                        this.push_toast(format!("Dependency install error: {err}"), true, cx);
+                    }
                 }
                 cx.notify();
             });
@@ -1218,6 +1289,9 @@ impl LauncherApp {
 
     pub fn handle_nav_action(&mut self, action: NavAction, cx: &mut Context<Self>) {
         if action == NavAction::QuickPower {
+            if matches!(self.modal, ActiveModal::Onboarding) {
+                return;
+            }
             self.modal = if matches!(self.modal, ActiveModal::ShutdownMenu) {
                 ActiveModal::None
             } else {
@@ -1229,6 +1303,36 @@ impl LauncherApp {
         }
 
         match self.modal.clone() {
+            ActiveModal::Onboarding => {
+                match action {
+                    NavAction::Confirm => {
+                        if self.settings_draft.installing_tool.is_some() {
+                            return;
+                        }
+                        let all_installed = self
+                            .settings_draft
+                            .cli_tool_statuses
+                            .as_ref()
+                            .map(|statuses| statuses.iter().all(|s| s.path.is_some()))
+                            .unwrap_or(false);
+                        if all_installed {
+                            self.finish_onboarding(
+                                Some("You can change dependencies later in Settings → Storage & CLI Tools"),
+                                cx,
+                            );
+                        } else {
+                            self.install_missing_dependencies(cx);
+                        }
+                    }
+                    NavAction::Back => self.finish_onboarding(
+                        Some("You can install dependencies later in Settings → Storage & CLI Tools"),
+                        cx,
+                    ),
+                    _ => {}
+                }
+                cx.notify();
+                return;
+            }
             ActiveModal::ShutdownMenu => {
                 match action {
                     NavAction::Up | NavAction::Left => {
@@ -1493,6 +1597,15 @@ impl LauncherApp {
             let next = !self.store.config().display.fullscreen;
             let _ = self.store.update_config(|c| c.display.fullscreen = next);
             cx.notify();
+            return;
+        }
+
+        if matches!(self.modal, ActiveModal::Onboarding) {
+            match key {
+                "enter" => self.handle_nav_action(NavAction::Confirm, cx),
+                "escape" => self.handle_nav_action(NavAction::Back, cx),
+                _ => {}
+            }
             return;
         }
 
@@ -2045,6 +2158,7 @@ impl Render for LauncherApp {
 
         let modal_overlay: Option<AnyElement> = match &self.modal {
             ActiveModal::None | ActiveModal::GameDetail(_) => None,
+            ActiveModal::Onboarding => Some(self.render_onboarding_screen(cx, &theme)),
             ActiveModal::PerGameSettings(gid) => {
                 Some(self.render_per_game_settings_modal(gid, cx, &theme))
             }
@@ -2134,6 +2248,14 @@ impl Render for LauncherApp {
 
 fn current_clock_label() -> String {
     jiff::Zoned::now().strftime("%H:%M").to_string()
+}
+
+fn available_cli_tool_kinds() -> Vec<CliToolKind> {
+    let mut kinds = vec![CliToolKind::Gogdl, CliToolKind::Legendary];
+    if launcher_runner::linux_compatibility_supported() {
+        kinds.push(CliToolKind::UmuRun);
+    }
+    kinds
 }
 
 use gpui::prelude::FluentBuilder as _;

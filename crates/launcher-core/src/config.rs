@@ -245,6 +245,8 @@ impl Default for DisplayConfig {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct AppConfig {
     #[serde(default)]
+    pub onboarding_completed: bool,
+    #[serde(default)]
     pub steam: SteamConfig,
     #[serde(default)]
     pub gog: GogConfig,

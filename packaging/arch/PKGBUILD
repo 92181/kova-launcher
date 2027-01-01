@@ -8,7 +8,7 @@ url="https://github.com/92181/kova-launcher"
 license=('MIT')
 options=('!lto')
 depends=('wayland' 'libxkbcommon' 'libx11' 'libxcursor' 'libxi' 'libxcb' 'fontconfig' 'freetype2' 'vulkan-icd-loader' 'alsa-lib' 'libglvnd')
-makedepends=('rustup')
+makedepends=('rustup' 'webkitgtk-6.0')
 optdepends=(
   'wine: Wine runner support'
   'gamemode: GameMode wrapper'
@@ -16,6 +16,7 @@ optdepends=(
   'gogdl: GOG integration'
   'legendary: Epic Games integration'
   'umu-launcher: Proton runner support'
+  'webkitgtk-6.0: embedded GOG and Epic sign-in window'
 )
 source=("$pkgname-$pkgver.tar.gz")
 sha256sums=('SKIP')
@@ -23,12 +24,25 @@ sha256sums=('SKIP')
 build() {
   cd "$pkgname-$pkgver"
   rustup toolchain install nightly --profile minimal
+  case "$CARCH" in
+    x86_64)
+      export CFLAGS="${CFLAGS//-march=native/-march=x86-64-v2}"
+      export CXXFLAGS="${CXXFLAGS//-march=native/-march=x86-64-v2}"
+      export RUSTFLAGS="-C opt-level=3 -C target-cpu=x86-64-v2"
+      ;;
+    *)
+      export CFLAGS="${CFLAGS//-march=native/}"
+      export CXXFLAGS="${CXXFLAGS//-march=native/}"
+      export RUSTFLAGS="${RUSTFLAGS//-C target-cpu=native/}"
+      ;;
+  esac
   rustup run nightly cargo build --release --locked -p launcher-ui
 }
 
 package() {
   cd "$pkgname-$pkgver"
-  install -Dm755 target/release/launcher-ui "$pkgdir/usr/bin/launcher-ui"
+  install -Dm755 target/release/launcher-ui "$pkgdir/usr/bin/kova-launcher"
+  install -Dm755 target/release/gog-login-helper "$pkgdir/usr/lib/kova-launcher/gog-login-helper"
   install -Dm644 packaging/kova-launcher.desktop "$pkgdir/usr/share/applications/kova-launcher.desktop"
   install -Dm644 packaging/kova-launcher.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/kova-launcher.svg"
   install -Dm644 packaging/kova-launcher.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/kova-launcher.png"

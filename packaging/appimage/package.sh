@@ -11,7 +11,26 @@ BUILD_DIR="${ROOT}/dist/appimage"
 APPDIR="${BUILD_DIR}/AppDir"
 OUTPUT="${ROOT}/dist/kova-launcher-${VERSION}-${ARCH}.AppImage"
 
+case "${ARCH}" in
+  x86_64)
+    export CFLAGS="-march=x86-64-v2 -O3 -pipe"
+    export CXXFLAGS="${CFLAGS}"
+    export RUSTFLAGS="-C opt-level=3 -C target-cpu=x86-64-v2"
+    ;;
+  *)
+    export CFLAGS="${CFLAGS:-}"
+    export CFLAGS="${CFLAGS//-march=native/}"
+    export CXXFLAGS="${CXXFLAGS:-}"
+    export CXXFLAGS="${CXXFLAGS//-march=native/}"
+    export RUSTFLAGS="${RUSTFLAGS:-}"
+    export RUSTFLAGS="${RUSTFLAGS//-C target-cpu=native/}"
+    ;;
+esac
 cargo build --release --locked -p launcher-ui
+if [[ ! -x target/release/gog-login-helper ]]; then
+  touch crates/launcher-ui/build.rs
+  cargo build --release --locked -p launcher-ui
+fi
 
 rm -rf "${APPDIR}"
 mkdir -p "${APPDIR}/usr/bin"
@@ -19,17 +38,10 @@ mkdir -p "${APPDIR}/usr/share/applications"
 mkdir -p "${APPDIR}/usr/share/icons/hicolor/scalable/apps"
 mkdir -p "${APPDIR}/usr/share/icons/hicolor/256x256/apps"
 
-install -Dm755 target/release/launcher-ui "${APPDIR}/usr/bin/launcher-ui"
+install -Dm755 target/release/launcher-ui "${APPDIR}/usr/bin/kova-launcher"
 install -Dm644 packaging/kova-launcher.desktop "${APPDIR}/usr/share/applications/kova-launcher.desktop"
 install -Dm644 packaging/kova-launcher.svg "${APPDIR}/usr/share/icons/hicolor/scalable/apps/kova-launcher.svg"
 install -Dm644 packaging/kova-launcher.png "${APPDIR}/usr/share/icons/hicolor/256x256/apps/kova-launcher.png"
-
-cat > "${APPDIR}/AppRun" <<'EOF'
-#!/bin/sh
-HERE="$(dirname "$(readlink -f "$0")")"
-exec "$HERE/usr/bin/launcher-ui" "$@"
-EOF
-chmod +x "${APPDIR}/AppRun"
 
 mkdir -p "${TOOLS_DIR}"
 if [[ ! -x "${TOOLS_DIR}/linuxdeploy" ]]; then
@@ -49,9 +61,20 @@ export APPIMAGE_EXTRACT_AND_RUN=1
 
 "${TOOLS_DIR}/linuxdeploy" \
   --appdir "${APPDIR}" \
-  --executable "${APPDIR}/usr/bin/launcher-ui" \
+  --executable "${APPDIR}/usr/bin/kova-launcher" \
   --desktop-file "${APPDIR}/usr/share/applications/kova-launcher.desktop" \
-  --icon-file "${APPDIR}/usr/share/icons/hicolor/256x256/apps/kova-launcher.png"
+  --icon-file "${APPDIR}/usr/share/icons/hicolor/256x256/apps/kova-launcher.png" \
+  --exclude-library='*'
+
+rm -rf "${APPDIR}/usr/lib" "${APPDIR}/lib"
+install -Dm755 target/release/gog-login-helper "${APPDIR}/usr/lib/kova-launcher/gog-login-helper"
+rm -f "${APPDIR}/AppRun"
+cat > "${APPDIR}/AppRun" <<'EOF'
+#!/bin/sh
+HERE="$(dirname "$(readlink -f "$0")")"
+exec "$HERE/usr/bin/kova-launcher" "$@"
+EOF
+chmod +x "${APPDIR}/AppRun"
 
 ARCH="${ARCH}" "${TOOLS_DIR}/appimagetool" "${APPDIR}" "${OUTPUT}"
 

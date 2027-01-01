@@ -472,10 +472,6 @@ impl LauncherApp {
                 .items_center()
                 .justify_center()
                 .gap(theme.s(12.0))
-                .rounded(theme.s(12.0))
-                .bg(theme.bg_surface)
-                .border(px(1.6))
-                .border_color(theme.border_subtle)
                 .child(
                     div()
                         .text_size(theme.s(20.0))

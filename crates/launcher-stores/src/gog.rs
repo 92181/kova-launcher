@@ -464,8 +464,14 @@ fn embedded_login_helper_path() -> Option<PathBuf> {
     if cfg!(target_os = "windows") {
         return webview2_runtime_available().then_some(exe);
     }
-    let helper = exe.parent()?.join("gog-login-helper");
-    helper.is_file().then_some(helper)
+    let dir = exe.parent()?;
+    for relative in ["gog-login-helper", "../lib/kova-launcher/gog-login-helper"] {
+        let helper = dir.join(relative);
+        if helper.is_file() {
+            return Some(helper);
+        }
+    }
+    None
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "windows")))]

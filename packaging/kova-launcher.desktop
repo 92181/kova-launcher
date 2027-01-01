@@ -2,7 +2,7 @@
 Type=Application
 Name=Kova Launcher
 Comment=Game launcher for Linux and Steam Deck
-Exec=launcher-ui
+Exec=kova-launcher
 Icon=kova-launcher
 Terminal=false
 Categories=Game;Utility;

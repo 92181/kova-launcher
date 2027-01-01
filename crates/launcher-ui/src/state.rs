@@ -141,6 +141,7 @@ impl ShutdownOption {
 pub enum ActiveModal {
     #[default]
     None,
+    Onboarding,
     GameDetail(GameId),
     PerGameSettings(GameId),
     ShutdownMenu,

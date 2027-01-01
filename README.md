@@ -44,6 +44,7 @@
 - 📦 Cargo
 - 🐧 Linux with X11 or Wayland (primary target, including Steam Deck)
 - 🧩 Optional runtime tools:
+  - 🔐 `webkitgtk-6.0` for the embedded GOG/Epic sign-in window
   - 🛒 `gogdl` for GOG
   - 🗂️ `legendary` for Epic Games
   - 🚀 `umu-run` for launching Windows games with Proton
